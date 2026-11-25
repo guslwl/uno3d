@@ -202,20 +202,20 @@ const Table: FC = () => {
 
   return (
     <group>
-      {/* Wooden table top (top sits at y = 0) */}
-      <mesh position={[0, -0.14, 0]} receiveShadow castShadow>
+      {/* Wooden table top */}
+      <mesh position={[0, -0.146, 0]} receiveShadow castShadow>
         <cylinderGeometry args={[3.55, 3.7, 0.28, 12]} />
         <meshStandardMaterial color="#c97b3e" flatShading roughness={0.78} />
       </mesh>
 
-      {/* Playmat inlay slightly recessed flush at y = -0.003 */}
+      {/* Playmat inlay flush at y = 0 */}
       <mesh position={[0, -0.008, 0]} receiveShadow>
         <cylinderGeometry args={[2.9, 2.9, 0.016, 12]} />
         <meshStandardMaterial color="#315872" flatShading roughness={0.88} />
       </mesh>
 
       {/* Table rim accent ring */}
-      <mesh position={[0, -0.005, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+      <mesh position={[0, 0.002, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <ringGeometry args={[2.88, 3.0, 12]} />
         <meshStandardMaterial color="#f2c14e" flatShading roughness={0.7} />
       </mesh>
