@@ -1,5 +1,7 @@
 # UNO 3D
 
+**Live:** Play at [https://uno.guslwl.dev](https://uno.guslwl.dev)
+
 A 3D multiplayer web card game inspired by classic UNO, built with React, React Three Fiber (Three.js), PeerJS (WebRTC), Zustand, and TypeScript.
 
 ## Features
@@ -32,6 +34,10 @@ Open the dev server URL in **two different browser tabs or windows**. Because pl
 ## Deploying as a Static Site
 
 `vite.config.ts` uses `base: './'` and hash-based invite links (`#join=CODE`), so `npm run build` produces a self-contained static `dist/` folder that works on Netlify, Vercel, GitHub Pages, or any static host.
+
+### Deployment (GitHub Pages)
+
+Pushing to `master` deploys automatically through GitHub Actions (`.github/workflows/deploy.yml`) to GitHub Pages, and the custom domain is set by `public/CNAME`.
 
 ## Optional: Self-Hosted PeerServer & TURN
 
