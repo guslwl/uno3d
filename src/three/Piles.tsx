@@ -50,7 +50,10 @@ export function Piles({ theme }: PilesProps) {
   if (!view || !myId) return null;
 
   const isMyTurn = view.phase === 'playing' && view.turnPlayerId === myId;
-  const canClickDraw = isMyTurn && !view.pendingDrawCardId && view.drawCount > 0;
+  const canClickDraw =
+    isMyTurn &&
+    view.pendingDrawCardIds.length === 0 &&
+    (view.drawCount > 0 || view.drawPenalty > 0);
   const drawStackCount = Math.min(5, Math.max(1, Math.ceil(view.drawCount / 16)));
 
   const handleDrawClick = () => {

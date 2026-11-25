@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { setAudioSettings, unlockAudio } from '../audio/audio';
+import { DEFAULT_RULES, sanitizeRules, type GameRules } from '../game/gameRules';
 import type { Action, GameEvent, PlayerView } from '../game/types';
 import { joinLobby, type ClientHandle } from '../net/client';
 import { startHosting, type HostHandle } from '../net/host';
@@ -29,6 +30,7 @@ export interface EventLogEntry {
 }
 
 const SETTINGS_KEY = 'uno3d:settings';
+const RULES_KEY = 'uno3d:rules';
 
 function loadSettings(): Settings {
   try {
@@ -61,11 +63,35 @@ function persistSettings(settings: Settings) {
   }
 }
 
+function loadSavedRules(): GameRules {
+  try {
+    const raw = localStorage.getItem(RULES_KEY);
+    if (raw) {
+      return sanitizeRules(JSON.parse(raw));
+    }
+  } catch {
+    // Ignore invalid stored rules.
+  }
+  return { ...DEFAULT_RULES };
+}
+
+function persistRules(rules: GameRules) {
+  try {
+    localStorage.setItem(RULES_KEY, JSON.stringify(rules));
+  } catch {
+    // Ignore storage quota errors.
+  }
+}
+
 function formatEventText(ev: GameEvent, players: { id: string; name: string }[]): string {
   const nameOf = (id: string) => players.find((p) => p.id === id)?.name ?? 'Player';
   switch (ev.type) {
     case 'play': {
-      const colorLabel = ev.chosenColor ? ` (${ev.chosenColor})` : ev.card.color ? ` ${ev.card.color}` : '';
+      const colorLabel = ev.chosenColor
+        ? ` (${ev.chosenColor})`
+        : ev.card.color
+          ? ` ${ev.card.color}`
+          : '';
       return `${nameOf(ev.playerId)} played${colorLabel} ${ev.card.value.toUpperCase()}`;
     }
     case 'draw':
@@ -74,6 +100,12 @@ function formatEventText(ev: GameEvent, players: { id: string; name: string }[])
       return `${nameOf(ev.playerId)} was skipped`;
     case 'reverse':
       return 'Direction reversed!';
+    case 'rotate':
+      return 'Hands rotated!';
+    case 'swap':
+      return `${nameOf(ev.playerId)} swapped hands with ${nameOf(ev.targetId)}`;
+    case 'stack':
+      return `Stack! ${nameOf(ev.playerId)} must draw ${ev.total} or stack`;
     case 'uno':
       return `${nameOf(ev.playerId)} called UNO!`;
     case 'caught':
@@ -116,6 +148,7 @@ interface GameStore {
     hostId: string;
     players: LobbyPlayer[];
     phase: 'lobby' | 'game';
+    rules: GameRules;
   } | null;
   view: PlayerView | null;
   connection: ConnectionStatus;
@@ -123,6 +156,7 @@ interface GameStore {
   eventLog: EventLogEntry[];
   pendingEvents: QueuedEvent[];
   pendingWildCardId: string | null;
+  pendingSwapCardId: string | null;
   settings: Settings;
 
   createLobby: (name: string) => Promise<void>;
@@ -131,10 +165,12 @@ interface GameStore {
   startGame: () => void;
   rematch: () => void;
   kickPlayer: (playerId: string) => void;
+  updateRules: (partial: Partial<GameRules>) => void;
   leaveLobby: () => void;
   retryConnection: () => void;
   sendAction: (action: Action) => void;
   openWildPicker: (cardId: string | null) => void;
+  openSwapPicker: (cardId: string | null) => void;
   clearError: () => void;
   updateSettings: (partial: Partial<Settings>) => void;
 }
@@ -160,10 +196,12 @@ export const useGameStore = create<GameStore>((set, get) => {
             hostId: msg.hostId,
             players: msg.players,
             phase: msg.phase,
+            rules: msg.rules,
           },
           screen: msg.phase === 'lobby' ? 'lobby' : s.screen,
           view: msg.phase === 'lobby' ? null : s.view,
           pendingWildCardId: msg.phase === 'lobby' ? null : s.pendingWildCardId,
+          pendingSwapCardId: msg.phase === 'lobby' ? null : s.pendingSwapCardId,
         }));
         break;
       case 'state': {
@@ -197,6 +235,8 @@ export const useGameStore = create<GameStore>((set, get) => {
           lobby: null,
           view: null,
           connection: 'idle',
+          pendingWildCardId: null,
+          pendingSwapCardId: null,
           error: `Could not join: ${msg.reason}`,
         });
         break;
@@ -211,13 +251,18 @@ export const useGameStore = create<GameStore>((set, get) => {
           lobby: null,
           view: null,
           connection: 'idle',
+          pendingWildCardId: null,
+          pendingSwapCardId: null,
           error: 'You were removed from the lobby by the host.',
         });
         break;
     }
   };
 
-  const launchHost = async (opts: { name: string; restore?: HostSnapshot | null }) => {
+  const launchHost = async (opts: {
+    name: string;
+    restore?: HostSnapshot | null;
+  }): Promise<boolean> => {
     teardownTransport();
     set({
       role: 'host',
@@ -226,6 +271,7 @@ export const useGameStore = create<GameStore>((set, get) => {
       eventLog: [],
       pendingEvents: [],
       pendingWildCardId: null,
+      pendingSwapCardId: null,
     });
 
     try {
@@ -238,6 +284,7 @@ export const useGameStore = create<GameStore>((set, get) => {
       });
       hostHandle = handle;
       set({ code: handle.code });
+      return true;
     } catch (err) {
       teardownTransport();
       clearSession();
@@ -249,8 +296,11 @@ export const useGameStore = create<GameStore>((set, get) => {
         lobby: null,
         view: null,
         connection: 'idle',
+        pendingWildCardId: null,
+        pendingSwapCardId: null,
         error: err instanceof Error ? err.message : 'Failed to create lobby',
       });
+      return false;
     }
   };
 
@@ -264,6 +314,7 @@ export const useGameStore = create<GameStore>((set, get) => {
       eventLog: [],
       pendingEvents: [],
       pendingWildCardId: null,
+      pendingSwapCardId: null,
     });
 
     clientHandle = joinLobby({
@@ -293,11 +344,15 @@ export const useGameStore = create<GameStore>((set, get) => {
     eventLog: [],
     pendingEvents: [],
     pendingWildCardId: null,
+    pendingSwapCardId: null,
     settings: initialSettings,
 
     async createLobby(name) {
       unlockAudio();
-      await launchHost({ name });
+      const ok = await launchHost({ name });
+      if (ok && hostHandle) {
+        hostHandle.sendLocal({ type: 'setRules', rules: loadSavedRules() });
+      }
     },
 
     joinByCode(code, name) {
@@ -334,6 +389,13 @@ export const useGameStore = create<GameStore>((set, get) => {
       sendClientMsg({ type: 'kick', playerId });
     },
 
+    updateRules(partial) {
+      const current = get().lobby?.rules ?? DEFAULT_RULES;
+      const merged = sanitizeRules({ ...current, ...partial });
+      persistRules(merged);
+      sendClientMsg({ type: 'setRules', rules: merged });
+    },
+
     leaveLobby() {
       if (hostHandle) {
         hostHandle.destroy();
@@ -356,6 +418,7 @@ export const useGameStore = create<GameStore>((set, get) => {
         eventLog: [],
         pendingEvents: [],
         pendingWildCardId: null,
+        pendingSwapCardId: null,
       });
     },
 
@@ -373,12 +436,16 @@ export const useGameStore = create<GameStore>((set, get) => {
 
     sendAction(action) {
       unlockAudio();
-      set({ error: null, pendingWildCardId: null });
+      set({ error: null, pendingWildCardId: null, pendingSwapCardId: null });
       sendClientMsg({ type: 'action', action });
     },
 
     openWildPicker(cardId) {
       set({ pendingWildCardId: cardId });
+    },
+
+    openSwapPicker(cardId) {
+      set({ pendingSwapCardId: cardId });
     },
 
     clearError() {

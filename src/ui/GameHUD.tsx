@@ -1,6 +1,8 @@
+import { describeRules } from '../game/gameRules';
 import type { Color } from '../game/types';
 import { useGameStore } from '../state/store';
 import { ColorPicker } from './ColorPicker';
+import { SwapPicker } from './SwapPicker';
 import { WinnerOverlay } from './WinnerOverlay';
 
 interface GameHUDProps {
@@ -34,30 +36,46 @@ export function GameHUD({ onOpenSettings }: GameHUDProps) {
     view.unoVulnerable && view.unoVulnerable !== myId
       ? view.players.find((p) => p.id === view.unoVulnerable)
       : null;
+  const ruleChips = describeRules(view.rules).filter((label) => label !== 'Draw 1');
 
   return (
     <div className="hud-root">
       {/* Top bar */}
       <div className="hud-top">
-        <div className={`turn-pill ${isMyTurn ? 'turn-pill-mine' : ''}`}>
-          <span
-            className="color-swatch"
-            style={{ backgroundColor: COLOR_HEX[view.currentColor] }}
-            title={`Current color: ${view.currentColor}`}
-          />
-          <span className="turn-text">
-            {view.phase === 'finished'
-              ? 'Game Over'
-              : isMyTurn
-                ? 'Your Turn!'
-                : `${turnPlayer?.name ?? 'Player'}'s Turn`}
-          </span>
-          <span
-            className="direction-badge"
-            title={view.direction === 1 ? 'Clockwise' : 'Counter-clockwise'}
-          >
-            {view.direction === 1 ? '↻' : '↺'}
-          </span>
+        <div className="hud-top-left">
+          <div className={`turn-pill ${isMyTurn ? 'turn-pill-mine' : ''}`}>
+            <span
+              className="color-swatch"
+              style={{ backgroundColor: COLOR_HEX[view.currentColor] }}
+              title={`Current color: ${view.currentColor}`}
+            />
+            <span className="turn-text">
+              {view.phase === 'finished'
+                ? 'Game Over'
+                : isMyTurn
+                  ? 'Your Turn!'
+                  : `${turnPlayer?.name ?? 'Player'}'s Turn`}
+            </span>
+            {view.drawPenalty > 0 && !isMyTurn && (
+              <span className="penalty-badge">+{view.drawPenalty} pending</span>
+            )}
+            <span
+              className="direction-badge"
+              title={view.direction === 1 ? 'Clockwise' : 'Counter-clockwise'}
+            >
+              {view.direction === 1 ? '↻' : '↺'}
+            </span>
+          </div>
+
+          {ruleChips.length > 0 && (
+            <div className="hud-rule-chips">
+              {ruleChips.map((chip) => (
+                <span key={chip} className="hud-rule-chip">
+                  {chip}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="hud-top-right">
@@ -75,6 +93,13 @@ export function GameHUD({ onOpenSettings }: GameHUDProps) {
           </button>
         </div>
       </div>
+
+      {/* Stack prompt banner */}
+      {isMyTurn && view.drawPenalty > 0 && (
+        <div className="stack-banner" role="status">
+          Stack a +2 / +4 or take {view.drawPenalty} cards
+        </div>
+      )}
 
       {/* Error toast */}
       {error && (
@@ -109,7 +134,7 @@ export function GameHUD({ onOpenSettings }: GameHUDProps) {
           </button>
         )}
 
-        {isMyTurn && view.pendingDrawCardId ? (
+        {isMyTurn && view.pendingDrawCardIds.length > 0 ? (
           <button
             type="button"
             className="btn btn-secondary"
@@ -120,11 +145,13 @@ export function GameHUD({ onOpenSettings }: GameHUDProps) {
         ) : (
           <button
             type="button"
-            className="btn btn-secondary"
+            className={`btn ${isMyTurn && view.drawPenalty > 0 ? 'btn-catch' : 'btn-secondary'}`}
             disabled={!isMyTurn}
             onClick={() => sendAction({ type: 'draw' })}
           >
-            Draw ({view.drawCount})
+            {isMyTurn && view.drawPenalty > 0
+              ? `Take +${view.drawPenalty}`
+              : `Draw (${view.drawCount})`}
           </button>
         )}
 
@@ -139,6 +166,7 @@ export function GameHUD({ onOpenSettings }: GameHUDProps) {
       </div>
 
       <ColorPicker />
+      <SwapPicker />
       <WinnerOverlay />
     </div>
   );

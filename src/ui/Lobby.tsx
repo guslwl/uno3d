@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { describeRules } from '../game/gameRules';
 import { joinLink } from '../net/codes';
 import { useGameStore } from '../state/store';
 
@@ -12,6 +13,7 @@ export function Lobby({ onOpenSettings }: LobbyProps) {
   const error = useGameStore((s) => s.error);
   const startGame = useGameStore((s) => s.startGame);
   const kickPlayer = useGameStore((s) => s.kickPlayer);
+  const updateRules = useGameStore((s) => s.updateRules);
   const leaveLobby = useGameStore((s) => s.leaveLobby);
   const clearError = useGameStore((s) => s.clearError);
 
@@ -21,6 +23,7 @@ export function Lobby({ onOpenSettings }: LobbyProps) {
 
   const isHost = myId !== null && lobby.hostId === myId;
   const canStart = isHost && lobby.players.length >= 2;
+  const rules = lobby.rules;
 
   const handleCopyLink = async () => {
     try {
@@ -28,7 +31,6 @@ export function Lobby({ onOpenSettings }: LobbyProps) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      // Fallback for restricted clipboard contexts
       window.prompt('Copy invite link:', joinLink(lobby.code));
     }
   };
@@ -97,6 +99,100 @@ export function Lobby({ onOpenSettings }: LobbyProps) {
             </li>
           ))}
         </ul>
+
+        <div className="rules-section">
+          <div className="field-label">House Rules</div>
+          {isHost ? (
+            <div className="rules-controls">
+              <div className="draw-mode-row">
+                <div className="segmented" role="group" aria-label="Draw mode">
+                  <button
+                    type="button"
+                    className={`seg-btn ${rules.drawMode === 'count' ? 'seg-btn-active' : ''}`}
+                    onClick={() => updateRules({ drawMode: 'count' })}
+                  >
+                    Draw N cards
+                  </button>
+                  <button
+                    type="button"
+                    className={`seg-btn ${rules.drawMode === 'untilPlayable' ? 'seg-btn-active' : ''}`}
+                    onClick={() => updateRules({ drawMode: 'untilPlayable' })}
+                  >
+                    Draw until playable
+                  </button>
+                </div>
+
+                {rules.drawMode === 'count' && (
+                  <div className="stepper" aria-label="Cards to draw">
+                    <button
+                      type="button"
+                      className="stepper-btn"
+                      disabled={rules.drawCount <= 1}
+                      onClick={() => updateRules({ drawCount: rules.drawCount - 1 })}
+                      aria-label="Decrease draw count"
+                    >
+                      −
+                    </button>
+                    <span className="stepper-val">{rules.drawCount}</span>
+                    <button
+                      type="button"
+                      className="stepper-btn"
+                      disabled={rules.drawCount >= 5}
+                      onClick={() => updateRules({ drawCount: rules.drawCount + 1 })}
+                      aria-label="Increase draw count"
+                    >
+                      +
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <label className="rule-toggle-row">
+                <div>
+                  <div className="rule-title">0 Rule</div>
+                  <div className="rule-desc">All hands rotate in play direction</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={rules.zeroRotate}
+                  onChange={(e) => updateRules({ zeroRotate: e.target.checked })}
+                />
+              </label>
+
+              <label className="rule-toggle-row">
+                <div>
+                  <div className="rule-title">7 Rule</div>
+                  <div className="rule-desc">Swap hands with another player</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={rules.sevenSwap}
+                  onChange={(e) => updateRules({ sevenSwap: e.target.checked })}
+                />
+              </label>
+
+              <label className="rule-toggle-row">
+                <div>
+                  <div className="rule-title">Stack +2 / +4</div>
+                  <div className="rule-desc">Pass the draw penalty to the next player</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={rules.stacking}
+                  onChange={(e) => updateRules({ stacking: e.target.checked })}
+                />
+              </label>
+            </div>
+          ) : (
+            <ul className="rules-readonly">
+              {describeRules(rules).map((label) => (
+                <li key={label} className="rule-chip-readonly">
+                  {label}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
 
         <div className="lobby-actions">
           {isHost ? (

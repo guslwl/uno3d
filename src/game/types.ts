@@ -1,3 +1,5 @@
+import type { GameRules } from './gameRules';
+
 export type Color = 'red' | 'yellow' | 'green' | 'blue';
 
 export type NumberValue = '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9';
@@ -25,7 +27,9 @@ export interface GameState {
   turn: number;
   direction: 1 | -1;
   phase: 'playing' | 'finished';
-  pendingDraw: { playerId: string; cardId: string } | null;
+  rules: GameRules;
+  drawPenalty: number;
+  pendingDraw: { playerId: string; cardIds: string[] } | null;
   unoCalled: Record<string, boolean>;
   unoVulnerable: string | null;
   winner: string | null;
@@ -33,7 +37,7 @@ export interface GameState {
 }
 
 export type Action =
-  | { type: 'play'; cardId: string; chosenColor?: Color }
+  | { type: 'play'; cardId: string; chosenColor?: Color; swapTargetId?: string }
   | { type: 'draw' }
   | { type: 'pass' }
   | { type: 'callUno' }
@@ -44,6 +48,9 @@ export type GameEvent =
   | { type: 'draw'; playerId: string; count: number }
   | { type: 'skip'; playerId: string }
   | { type: 'reverse' }
+  | { type: 'rotate'; direction: 1 | -1 }
+  | { type: 'swap'; playerId: string; targetId: string }
+  | { type: 'stack'; playerId: string; total: number }
   | { type: 'uno'; playerId: string }
   | { type: 'caught'; playerId: string; by: string }
   | { type: 'reshuffle' }
@@ -71,7 +78,9 @@ export interface PlayerView {
   turnPlayerId: string;
   direction: 1 | -1;
   phase: 'playing' | 'finished';
-  pendingDrawCardId: string | null;
+  rules: GameRules;
+  drawPenalty: number;
+  pendingDrawCardIds: string[];
   unoVulnerable: string | null;
   winner: string | null;
 }

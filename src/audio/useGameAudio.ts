@@ -47,6 +47,7 @@ export function useGameAudio(): void {
           playDrawSfx();
           break;
         case 'reshuffle':
+        case 'rotate':
           playShuffleSfx();
           break;
         case 'uno':
@@ -56,9 +57,11 @@ export function useGameAudio(): void {
           playCaughtSfx();
           break;
         case 'skip':
+        case 'stack':
           playSkipSfx();
           break;
         case 'reverse':
+        case 'swap':
           playReverseSfx();
           break;
         case 'win':

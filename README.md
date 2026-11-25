@@ -58,12 +58,16 @@ VITE_TURN_USER=username
 VITE_TURN_PASS=password
 ```
 
-## Rule Simplifications (v1)
+## House Rules (host-configurable in lobby)
 
-- Starting discard card is always a number card (action/wild cards are reshuffled back during setup).
-- Wild +4 can be played at any time without a bluff/challenge step.
-- No +2/+4 stacking.
-- Single-round play (first player to empty their hand wins).
+In the lobby before starting a match, the host can configure optional house rules (remembered in `localStorage` for future lobbies and preserved on rematch):
+
+- **Draw Mode (`Draw N cards` / `Draw until playable`):** Either draw 1–5 cards per Draw action (play one of the newly drawn playable cards or pass), or draw one card at a time until a playable card is found (with the option to still pass).
+- **0 Rule:** Playing a `0` rotates every player's hand to the next seat in the current play direction (unless the `0` wins the game).
+- **7 Rule:** Playing a `7` lets you choose another player to swap hands with (unless the `7` wins the game).
+- **Stack +2 / +4:** Playing `+2` or `Wild +4` adds to a pending draw penalty and passes the turn to the next player without skipping them yet. The next player may stack any matching `+2` (same color or on another `+2`) or `Wild +4`, or choose to take the accumulated penalty cards and lose their turn.
+
+*(Classic v1 scope still applies: starting discard card is always a number card, no Wild +4 bluff/challenge step, and single-round play.)*
 
 ## Adding a Custom Atmosphere Theme
 

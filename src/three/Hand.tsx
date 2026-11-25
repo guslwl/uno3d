@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { isWild } from '../game/deck';
-import { canPlay } from '../game/rules';
+import { canPlayNow } from '../game/rules';
 import { useGameStore } from '../state/store';
 import type { Theme } from '../themes/types';
 import { Card3D } from './Card3D';
@@ -15,6 +15,7 @@ export function Hand({ theme }: HandProps) {
   const myId = useGameStore((s) => s.myId);
   const sendAction = useGameStore((s) => s.sendAction);
   const openWildPicker = useGameStore((s) => s.openWildPicker);
+  const openSwapPicker = useGameStore((s) => s.openSwapPicker);
 
   const prevIdsRef = useRef<Set<string>>(new Set());
 
@@ -45,14 +46,14 @@ export function Hand({ theme }: HandProps) {
     <group>
       {hand.map((card, i) => {
         const base = transforms[i]!;
-        let playable = false;
-        if (isMyTurn) {
-          if (view.pendingDrawCardId) {
-            playable = view.pendingDrawCardId === card.id;
-          } else {
-            playable = canPlay(card, view.topCard, view.currentColor);
-          }
-        }
+        const playable =
+          isMyTurn &&
+          canPlayNow(card, {
+            top: view.topCard,
+            currentColor: view.currentColor,
+            drawPenalty: view.drawPenalty,
+            pendingDrawCardIds: view.pendingDrawCardIds,
+          });
 
         const target = playable
           ? {
@@ -69,6 +70,17 @@ export function Hand({ theme }: HandProps) {
           if (!playable) return;
           if (isWild(card)) {
             openWildPicker(card.id);
+          } else if (card.value === '7' && view.rules.sevenSwap && hand.length > 1) {
+            const opponents = view.players.filter((p) => p.id !== myId);
+            if (opponents.length === 1) {
+              sendAction({
+                type: 'play',
+                cardId: card.id,
+                swapTargetId: opponents[0]!.id,
+              });
+            } else {
+              openSwapPicker(card.id);
+            }
           } else {
             sendAction({ type: 'play', cardId: card.id });
           }

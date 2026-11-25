@@ -28,10 +28,12 @@ export function toPlayerView(
     turnPlayerId: state.players[state.turn]!.id,
     direction: state.direction,
     phase: state.phase,
-    pendingDrawCardId:
+    rules: { ...state.rules },
+    drawPenalty: state.drawPenalty,
+    pendingDrawCardIds:
       state.pendingDraw && state.pendingDraw.playerId === viewerId
-        ? state.pendingDraw.cardId
-        : null,
+        ? [...state.pendingDraw.cardIds]
+        : [],
     unoVulnerable: state.unoVulnerable,
     winner: state.winner,
   };

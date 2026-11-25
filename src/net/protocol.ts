@@ -1,3 +1,4 @@
+import type { GameRules } from '../game/gameRules';
 import type { Action, GameEvent, PlayerView } from '../game/types';
 
 export interface LobbyPlayer {
@@ -9,6 +10,7 @@ export interface LobbyPlayer {
 export type ClientMsg =
   | { type: 'hello'; version: number; token: string; name: string }
   | { type: 'action'; action: Action }
+  | { type: 'setRules'; rules: GameRules }
   | { type: 'startGame' }
   | { type: 'rematch' }
   | { type: 'kick'; playerId: string }
@@ -22,6 +24,7 @@ export type HostMsg =
       hostId: string;
       players: LobbyPlayer[];
       phase: 'lobby' | 'game';
+      rules: GameRules;
     }
   | { type: 'state'; view: PlayerView; events: GameEvent[] }
   | { type: 'error'; message: string }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PROTOCOL_VERSION } from '../config';
+import { DEFAULT_RULES } from '../game/gameRules';
 import { createRng } from '../game/rng';
 import { HostCore, LOCAL_CONN_ID, type HostSnapshot } from './hostCore';
 import type { HostMsg } from './protocol';
@@ -30,12 +31,19 @@ function makeHarness(seed = 7) {
     );
     return states[states.length - 1];
   };
+  const lastLobbyFor = (connId: string) => {
+    const lobbies = messagesFor(connId).filter(
+      (m): m is Extract<HostMsg, { type: 'lobby' }> => m.type === 'lobby'
+    );
+    return lobbies[lobbies.length - 1];
+  };
 
   return {
     core,
     sent,
     messagesFor,
     lastStateFor,
+    lastLobbyFor,
     advanceTime: (ms: number) => {
       now += ms;
     },
@@ -55,15 +63,12 @@ describe('HostCore', () => {
       name: 'Bob',
     });
 
-    const hostLobbies = h.messagesFor(LOCAL_CONN_ID).filter((m) => m.type === 'lobby');
-    const latestLobby = hostLobbies[hostLobbies.length - 1];
-    expect(latestLobby?.type).toBe('lobby');
-    if (latestLobby?.type === 'lobby') {
-      expect(latestLobby.players.map((p) => p.name)).toEqual(['Host', 'Bob']);
-      // Tokens are never broadcast
-      expect(JSON.stringify(latestLobby)).not.toContain('tok-host');
-      expect(JSON.stringify(latestLobby)).not.toContain('tok-p2');
-    }
+    const latestLobby = h.lastLobbyFor(LOCAL_CONN_ID);
+    expect(latestLobby?.players.map((p) => p.name)).toEqual(['Host', 'Bob']);
+    expect(latestLobby?.rules).toEqual(DEFAULT_RULES);
+    // Tokens are never broadcast
+    expect(JSON.stringify(latestLobby)).not.toContain('tok-host');
+    expect(JSON.stringify(latestLobby)).not.toContain('tok-p2');
 
     // Non-host cannot start
     h.core.onMessage('c1', { type: 'startGame' });
@@ -91,6 +96,59 @@ describe('HostCore', () => {
     h.core.onMessage(LOCAL_CONN_ID, { type: 'action', action: { type: 'draw' } });
     const afterDraw = h.lastStateFor(LOCAL_CONN_ID)!;
     expect(afterDraw.view.me.hand).toHaveLength(8);
+  });
+
+  it('allows only the host in the lobby to set rules, sanitizes them, and passes them to game', () => {
+    const h = makeHarness(11);
+    h.core.localHostJoin('tok-host', 'Host');
+    h.core.onMessage('c1', {
+      type: 'hello',
+      version: PROTOCOL_VERSION,
+      token: 'tok-p2',
+      name: 'Bob',
+    });
+
+    // Non-host setRules rejected
+    h.core.onMessage('c1', {
+      type: 'setRules',
+      rules: { ...DEFAULT_RULES, stacking: true },
+    });
+    expect(h.messagesFor('c1').some((m) => m.type === 'error')).toBe(true);
+    expect(h.lastLobbyFor('c1')?.rules).toEqual(DEFAULT_RULES);
+
+    // Host setRules sanitized and broadcast
+    h.core.onMessage(LOCAL_CONN_ID, {
+      type: 'setRules',
+      rules: {
+        drawMode: 'count',
+        drawCount: 99,
+        zeroRotate: true,
+        sevenSwap: true,
+        stacking: true,
+      },
+    });
+    const expectedRules = {
+      drawMode: 'count',
+      drawCount: 5,
+      zeroRotate: true,
+      sevenSwap: true,
+      stacking: true,
+    };
+    expect(h.lastLobbyFor(LOCAL_CONN_ID)?.rules).toEqual(expectedRules);
+    expect(h.lastLobbyFor('c1')?.rules).toEqual(expectedRules);
+
+    // Start game and verify view.rules matches
+    h.core.onMessage(LOCAL_CONN_ID, { type: 'startGame' });
+    expect(h.lastStateFor('c1')?.view.rules).toEqual(expectedRules);
+
+    // Host cannot change rules during a game
+    const prevErrors = h.messagesFor(LOCAL_CONN_ID).filter((m) => m.type === 'error').length;
+    h.core.onMessage(LOCAL_CONN_ID, {
+      type: 'setRules',
+      rules: DEFAULT_RULES,
+    });
+    const newErrors = h.messagesFor(LOCAL_CONN_ID).filter((m) => m.type === 'error').length;
+    expect(newErrors).toBe(prevErrors + 1);
   });
 
   it('reconnects by token and rejects new players mid-game or version mismatch', () => {
@@ -154,7 +212,7 @@ describe('HostCore', () => {
 
     // Host draws (and passes if playable) to pass turn to Bob
     h.core.onMessage(LOCAL_CONN_ID, { type: 'action', action: { type: 'draw' } });
-    if (h.lastStateFor(LOCAL_CONN_ID)!.view.pendingDrawCardId) {
+    if (h.lastStateFor(LOCAL_CONN_ID)!.view.pendingDrawCardIds.length > 0) {
       h.core.onMessage(LOCAL_CONN_ID, { type: 'action', action: { type: 'pass' } });
     }
     expect(h.lastStateFor(LOCAL_CONN_ID)!.view.turnPlayerId).toBe('p2');

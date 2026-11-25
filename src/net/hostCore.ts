@@ -1,4 +1,5 @@
 import { PROTOCOL_VERSION } from '../config';
+import { DEFAULT_RULES, sanitizeRules, type GameRules } from '../game/gameRules';
 import { cryptoRng, type Rng } from '../game/rng';
 import { applyAction, createGame } from '../game/rules';
 import type { GameEvent, GameState } from '../game/types';
@@ -22,6 +23,7 @@ export interface HostSnapshot {
   code: string;
   hostId: string | null;
   phase: 'lobby' | 'game';
+  rules?: GameRules;
   players: Array<{
     id: string;
     token: string;
@@ -54,6 +56,7 @@ export class HostCore {
 
   private hostId: string | null = null;
   private phase: 'lobby' | 'game' = 'lobby';
+  private rules: GameRules = { ...DEFAULT_RULES };
   private players: HostPlayer[] = [];
   private gameState: GameState | null = null;
   private connToPlayer = new Map<string, string>();
@@ -117,6 +120,9 @@ export class HostCore {
     }
 
     switch (msg.type) {
+      case 'setRules':
+        this.handleSetRules(connId, playerId, msg.rules);
+        break;
       case 'startGame':
         this.handleStartGame(connId, playerId);
         break;
@@ -203,6 +209,7 @@ export class HostCore {
       code: this.code,
       hostId: this.hostId,
       phase: this.phase,
+      rules: { ...this.rules },
       players: this.players.map((p) => ({
         id: p.id,
         token: p.token,
@@ -218,6 +225,7 @@ export class HostCore {
     const core = new HostCore({ ...opts, code: snapshot.code });
     core.hostId = snapshot.hostId;
     core.phase = snapshot.phase;
+    core.rules = sanitizeRules(snapshot.rules);
     core.nextPlayerNum = snapshot.nextPlayerNum;
     core.gameState = snapshot.gameState ? structuredClone(snapshot.gameState) : null;
     const restoredAt = core.now();
@@ -292,6 +300,20 @@ export class HostCore {
     this.save();
   }
 
+  private handleSetRules(connId: string, playerId: string, rules: GameRules): void {
+    if (playerId !== this.hostId) {
+      this.send(connId, { type: 'error', message: 'Only the host can change rules' });
+      return;
+    }
+    if (this.phase !== 'lobby') {
+      this.send(connId, { type: 'error', message: 'Cannot change rules during a game' });
+      return;
+    }
+    this.rules = sanitizeRules(rules);
+    this.broadcastLobby();
+    this.save();
+  }
+
   private handleStartGame(connId: string, playerId: string): void {
     if (playerId !== this.hostId) {
       this.send(connId, { type: 'error', message: 'Only the host can start the game' });
@@ -309,7 +331,8 @@ export class HostCore {
     this.gameState = createGame(
       this.players.map((p) => ({ id: p.id, name: p.name })),
       this.rng,
-      this.now()
+      this.now(),
+      this.rules
     );
     this.phase = 'game';
     this.broadcastLobby();
@@ -427,6 +450,7 @@ export class HostCore {
       hostId: this.hostId,
       players: this.lobbyRoster(),
       phase: this.phase,
+      rules: { ...this.rules },
     };
     for (const p of this.players) {
       if (p.connected && p.connId) {
