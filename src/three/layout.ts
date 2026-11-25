@@ -1,0 +1,110 @@
+export interface CardTransform {
+  position: [number, number, number];
+  rotation: [number, number, number];
+}
+
+export const DRAW_PILE_POS: [number, number, number] = [-0.72, 0.04, -0.18];
+export const DISCARD_PILE_POS: [number, number, number] = [0.68, 0.02, -0.18];
+
+export const DRAW_PILE_TRANSFORM: CardTransform = {
+  position: DRAW_PILE_POS,
+  rotation: [-Math.PI / 2, 0, 0.06],
+};
+
+function hashString(str: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+export function seatAngle(relIndex: number, totalPlayers: number): number {
+  return Math.PI / 2 + (relIndex / Math.max(1, totalPlayers)) * Math.PI * 2;
+}
+
+export function seatPosition(
+  relIndex: number,
+  totalPlayers: number,
+  rx = 2.55,
+  rz = 2.1
+): [number, number, number] {
+  const a = seatAngle(relIndex, totalPlayers);
+  return [Math.cos(a) * rx, 0, Math.sin(a) * rz];
+}
+
+export function seatCardSpawn(relIndex: number, totalPlayers: number): CardTransform {
+  const [x, , z] = seatPosition(relIndex, totalPlayers, 2.35, 1.95);
+  const a = seatAngle(relIndex, totalPlayers);
+  return {
+    position: [x, 0.45, z],
+    rotation: [-Math.PI / 2, 0, -a + Math.PI / 2],
+  };
+}
+
+export function handLayout(count: number): CardTransform[] {
+  if (count <= 0) return [];
+  const step = Math.min(0.46, 3.6 / Math.max(1, count));
+  const mid = (count - 1) / 2;
+  const transforms: CardTransform[] = [];
+
+  for (let i = 0; i < count; i++) {
+    const offset = i - mid;
+    const norm = mid > 0 ? offset / mid : 0;
+    const x = offset * step;
+    const y = 0.96 - Math.abs(norm) * 0.14;
+    const z = 2.48 + i * 0.008 + Math.abs(norm) * 0.04;
+    const rotX = -0.66;
+    const rotZ = -norm * 0.16;
+    transforms.push({
+      position: [x, y, z],
+      rotation: [rotX, 0, rotZ],
+    });
+  }
+
+  return transforms;
+}
+
+export function opponentHandLayout(
+  relIndex: number,
+  totalPlayers: number,
+  count: number
+): CardTransform[] {
+  if (count <= 0) return [];
+  const [cx, , cz] = seatPosition(relIndex, totalPlayers, 2.42, 2.02);
+  const angle = seatAngle(relIndex, totalPlayers);
+  // Tangent vector along table perimeter
+  const tx = -Math.sin(angle);
+  const tz = Math.cos(angle);
+
+  const step = Math.min(0.14, 1.25 / Math.max(1, count));
+  const mid = (count - 1) / 2;
+  const transforms: CardTransform[] = [];
+
+  for (let i = 0; i < count; i++) {
+    const offset = i - mid;
+    const x = cx + tx * offset * step;
+    const z = cz + tz * offset * step;
+    const y = 0.34 + i * 0.003;
+    const yaw = -angle + Math.PI / 2;
+    transforms.push({
+      position: [x, y, z],
+      rotation: [-0.45, yaw, 0],
+    });
+  }
+
+  return transforms;
+}
+
+export function discardCardTransform(cardId: string, stackIndex: number): CardTransform {
+  const h = hashString(cardId);
+  const rx = ((h & 0xff) / 255 - 0.5) * 0.12;
+  const rz = (((h >> 8) & 0xff) / 255 - 0.5) * 0.12;
+  const rotZ = (((h >> 16) & 0xff) / 255 - 0.5) * 0.52;
+
+  return {
+    position: [DISCARD_PILE_POS[0] + rx, 0.015 + stackIndex * 0.007, DISCARD_PILE_POS[2] + rz],
+    rotation: [-Math.PI / 2, 0, rotZ],
+  };
+}

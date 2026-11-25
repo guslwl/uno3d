@@ -1,0 +1,75 @@
+# UNO 3D
+
+A 3D multiplayer web card game inspired by classic UNO, built with React, React Three Fiber (Three.js), PeerJS (WebRTC), Zustand, and TypeScript.
+
+## Features
+
+- **Simple P2P Lobby Flow:** Enter your name, click **Create Lobby** to get a 6-character code and shareable invite link (`#join=CODE`), or **Join** via code/link.
+- **Host-Authoritative Rules:** All game state and card validation run on the host's browser; each player only receives their own hand and public table state.
+- **2–8 Players & Reconnect:** Refreshing a tab or briefly disconnecting preserves your seat and hand via a per-tab `sessionStorage` token.
+- **3D Table & Procedural Assets:** Stylized low-poly meadow atmosphere, animated 3D cards with procedural canvas textures, and procedural Web Audio music & sound effects (no external image or audio assets).
+- **Theme System:** Environments, tables, and card backs live behind a modular `Theme` interface.
+
+## Getting Started
+
+```bash
+npm install
+npm run dev
+```
+
+### Testing Multiplayer Locally
+
+Open the dev server URL in **two different browser tabs or windows**. Because player identity and session state are stored in `sessionStorage`, each tab acts as an independent player while still surviving page refreshes.
+
+## Scripts
+
+- `npm run dev` — Start Vite dev server
+- `npm run typecheck` — Run TypeScript type checking (`tsc --noEmit`)
+- `npm test` — Run unit tests (`rules.test.ts` and `hostCore.test.ts`)
+- `npm run build` — Typecheck and build static bundle into `dist/`
+- `npm run preview` — Preview the production build locally
+
+## Deploying as a Static Site
+
+`vite.config.ts` uses `base: './'` and hash-based invite links (`#join=CODE`), so `npm run build` produces a self-contained static `dist/` folder that works on Netlify, Vercel, GitHub Pages, or any static host.
+
+## Optional: Self-Hosted PeerServer & TURN
+
+By default, PeerJS uses its free public cloud signaling server. For local offline testing or dedicated hosting, you can run your own PeerServer:
+
+```bash
+npx peerjs --port 9000 --path /uno
+```
+
+Then configure `.env.local` (or hosting environment variables):
+
+```env
+VITE_PEER_HOST=localhost
+VITE_PEER_PORT=9000
+VITE_PEER_PATH=/uno
+VITE_PEER_SECURE=false
+```
+
+Strict corporate/mobile NATs may also require a TURN relay:
+
+```env
+VITE_TURN_URL=turn:your-turn-server:3478
+VITE_TURN_USER=username
+VITE_TURN_PASS=password
+```
+
+## Rule Simplifications (v1)
+
+- Starting discard card is always a number card (action/wild cards are reshuffled back during setup).
+- Wild +4 can be played at any time without a bluff/challenge step.
+- No +2/+4 stacking.
+- Single-round play (first player to empty their hand wins).
+
+## Adding a Custom Atmosphere Theme
+
+1. Create a folder `src/themes/<theme-id>/` and implement the `Theme` interface from [src/themes/types.ts](src/themes/types.ts):
+   - `Environment`: sky, lighting, fog, floor, and surrounding 3D props
+   - `Table`: 3D table mesh whose top surface sits at `y = 0`
+   - `drawCardBack(ctx, w, h)`: draws the card back onto a 2D canvas
+   - `uiAccent`: accent color hex string
+2. Register your theme in [src/themes/index.ts](src/themes/index.ts).
