@@ -1,0 +1,29 @@
+import type { Action, GameEvent, PlayerView } from '../game/types';
+
+export interface LobbyPlayer {
+  id: string;
+  name: string;
+  connected: boolean;
+}
+
+export type ClientMsg =
+  | { type: 'hello'; version: number; token: string; name: string }
+  | { type: 'action'; action: Action }
+  | { type: 'startGame' }
+  | { type: 'rematch' }
+  | { type: 'kick'; playerId: string }
+  | { type: 'leave' };
+
+export type HostMsg =
+  | { type: 'welcome'; playerId: string; code: string }
+  | {
+      type: 'lobby';
+      code: string;
+      hostId: string;
+      players: LobbyPlayer[];
+      phase: 'lobby' | 'game';
+    }
+  | { type: 'state'; view: PlayerView; events: GameEvent[] }
+  | { type: 'error'; message: string }
+  | { type: 'rejected'; reason: string }
+  | { type: 'kicked' };

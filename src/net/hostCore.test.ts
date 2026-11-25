@@ -1,0 +1,177 @@
+import { describe, expect, it } from 'vitest';
+import { PROTOCOL_VERSION } from '../config';
+import { createRng } from '../game/rng';
+import { HostCore, LOCAL_CONN_ID, type HostSnapshot } from './hostCore';
+import type { HostMsg } from './protocol';
+
+interface SentMessage {
+  connId: string;
+  msg: HostMsg;
+}
+
+function makeHarness(seed = 7) {
+  const sent: SentMessage[] = [];
+  let now = 1000;
+  let lastSnapshot: HostSnapshot | null = null;
+  const core = new HostCore({
+    code: 'ABC123',
+    send: (connId, msg) => sent.push({ connId, msg }),
+    persist: (snap) => {
+      lastSnapshot = snap;
+    },
+    rng: createRng(seed),
+    now: () => now,
+  });
+
+  const messagesFor = (connId: string) => sent.filter((s) => s.connId === connId).map((s) => s.msg);
+  const lastStateFor = (connId: string) => {
+    const states = messagesFor(connId).filter(
+      (m): m is Extract<HostMsg, { type: 'state' }> => m.type === 'state'
+    );
+    return states[states.length - 1];
+  };
+
+  return {
+    core,
+    sent,
+    messagesFor,
+    lastStateFor,
+    advanceTime: (ms: number) => {
+      now += ms;
+    },
+    getLastSnapshot: () => lastSnapshot,
+  };
+}
+
+describe('HostCore', () => {
+  it('handles hello, roster, startGame, actions, and hides other hands', () => {
+    const h = makeHarness(42);
+    h.core.localHostJoin('tok-host', 'Host');
+    h.core.onConnect('c1');
+    h.core.onMessage('c1', {
+      type: 'hello',
+      version: PROTOCOL_VERSION,
+      token: 'tok-p2',
+      name: 'Bob',
+    });
+
+    const hostLobbies = h.messagesFor(LOCAL_CONN_ID).filter((m) => m.type === 'lobby');
+    const latestLobby = hostLobbies[hostLobbies.length - 1];
+    expect(latestLobby?.type).toBe('lobby');
+    if (latestLobby?.type === 'lobby') {
+      expect(latestLobby.players.map((p) => p.name)).toEqual(['Host', 'Bob']);
+      // Tokens are never broadcast
+      expect(JSON.stringify(latestLobby)).not.toContain('tok-host');
+      expect(JSON.stringify(latestLobby)).not.toContain('tok-p2');
+    }
+
+    // Non-host cannot start
+    h.core.onMessage('c1', { type: 'startGame' });
+    expect(h.messagesFor('c1').some((m) => m.type === 'error')).toBe(true);
+
+    // Host starts
+    h.core.onMessage(LOCAL_CONN_ID, { type: 'startGame' });
+
+    const hostState = h.lastStateFor(LOCAL_CONN_ID)!;
+    const p2State = h.lastStateFor('c1')!;
+    expect(hostState.view.me.hand).toHaveLength(7);
+    expect(p2State.view.me.hand).toHaveLength(7);
+
+    // Verify no card id from p2's hand appears anywhere in messages sent to host, and vice versa
+    const hostMsgsSerialized = JSON.stringify(h.messagesFor(LOCAL_CONN_ID));
+    for (const card of p2State.view.me.hand) {
+      expect(hostMsgsSerialized).not.toContain(card.id);
+    }
+    const p2MsgsSerialized = JSON.stringify(h.messagesFor('c1'));
+    for (const card of hostState.view.me.hand) {
+      expect(p2MsgsSerialized).not.toContain(card.id);
+    }
+
+    // Turn 0 is Host: draw a card through HostCore
+    h.core.onMessage(LOCAL_CONN_ID, { type: 'action', action: { type: 'draw' } });
+    const afterDraw = h.lastStateFor(LOCAL_CONN_ID)!;
+    expect(afterDraw.view.me.hand).toHaveLength(8);
+  });
+
+  it('reconnects by token and rejects new players mid-game or version mismatch', () => {
+    const h = makeHarness(9);
+    h.core.localHostJoin('tok-host', 'Host');
+    h.core.onMessage('c1', {
+      type: 'hello',
+      version: PROTOCOL_VERSION,
+      token: 'tok-p2',
+      name: 'Bob',
+    });
+    h.core.onMessage(LOCAL_CONN_ID, { type: 'startGame' });
+
+    const originalHand = h.lastStateFor('c1')!.view.me.hand.map((c) => c.id);
+
+    // Version mismatch rejected
+    h.core.onMessage('c-old', {
+      type: 'hello',
+      version: PROTOCOL_VERSION + 99,
+      token: 'tok-x',
+      name: 'Old',
+    });
+    expect(h.messagesFor('c-old').some((m) => m.type === 'rejected')).toBe(true);
+
+    // New player mid-game rejected
+    h.core.onMessage('c-new', {
+      type: 'hello',
+      version: PROTOCOL_VERSION,
+      token: 'tok-new',
+      name: 'Late',
+    });
+    expect(h.messagesFor('c-new')).toContainEqual({
+      type: 'rejected',
+      reason: 'game in progress',
+    });
+
+    // Bob disconnects and reconnects on a new connection id
+    h.core.onDisconnect('c1');
+    h.core.onMessage('c2', {
+      type: 'hello',
+      version: PROTOCOL_VERSION,
+      token: 'tok-p2',
+      name: 'Bob',
+    });
+
+    const reconnectedState = h.lastStateFor('c2')!;
+    expect(reconnectedState.view.me.hand.map((c) => c.id)).toEqual(originalHand);
+    expect(reconnectedState.view.players.find((p) => p.name === 'Bob')?.connected).toBe(true);
+  });
+
+  it('auto-draws and passes for disconnected player after 15s grace period', () => {
+    const h = makeHarness(15);
+    h.core.localHostJoin('tok-host', 'Host');
+    h.core.onMessage('c1', {
+      type: 'hello',
+      version: PROTOCOL_VERSION,
+      token: 'tok-p2',
+      name: 'Bob',
+    });
+    h.core.onMessage(LOCAL_CONN_ID, { type: 'startGame' });
+
+    // Host draws (and passes if playable) to pass turn to Bob
+    h.core.onMessage(LOCAL_CONN_ID, { type: 'action', action: { type: 'draw' } });
+    if (h.lastStateFor(LOCAL_CONN_ID)!.view.pendingDrawCardId) {
+      h.core.onMessage(LOCAL_CONN_ID, { type: 'action', action: { type: 'pass' } });
+    }
+    expect(h.lastStateFor(LOCAL_CONN_ID)!.view.turnPlayerId).toBe('p2');
+
+    // Bob disconnects
+    h.core.onDisconnect('c1');
+    h.advanceTime(10_000);
+    h.core.tick();
+    // Still Bob's turn before 15s
+    expect(h.lastStateFor(LOCAL_CONN_ID)!.view.turnPlayerId).toBe('p2');
+
+    h.advanceTime(6_000);
+    h.core.tick();
+    // Auto-drew and advanced back to Host
+    expect(h.lastStateFor(LOCAL_CONN_ID)!.view.turnPlayerId).toBe('p1');
+    expect(h.lastStateFor(LOCAL_CONN_ID)!.view.players.find((p) => p.id === 'p2')?.cardCount).toBe(
+      8
+    );
+  });
+});
