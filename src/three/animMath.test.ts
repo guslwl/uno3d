@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { computeStaggerDelay, easeOutBack, easeOutCubic, evaluateCardFlight } from './animMath';
+import {
+  DRAW_FLIGHT_DURATION,
+  computeSequentialDrawDelay,
+  computeStaggerDelay,
+  easeOutBack,
+  easeOutCubic,
+  evaluateCardFlight,
+} from './animMath';
 import type { CardTransform } from './layout';
 
 describe('animMath', () => {
@@ -31,6 +38,14 @@ describe('animMath', () => {
     // 15 cards -> max delay at index 14 is clamped to 0.55s
     expect(computeStaggerDelay(14, 15, 0.075, 0.55)).toBeCloseTo(0.55, 6);
     expect(computeStaggerDelay(7, 15, 0.075, 0.55)).toBeCloseTo(0.275, 6);
+  });
+
+  it('computeSequentialDrawDelay waits for the previous card flight to finish', () => {
+    expect(computeSequentialDrawDelay(0)).toBe(0);
+    expect(computeSequentialDrawDelay(-1)).toBe(0);
+    expect(computeSequentialDrawDelay(1)).toBeCloseTo(DRAW_FLIGHT_DURATION, 6);
+    expect(computeSequentialDrawDelay(2)).toBeCloseTo(DRAW_FLIGHT_DURATION * 2, 6);
+    expect(computeSequentialDrawDelay(3, 0.4)).toBeCloseTo(1.2, 6);
   });
 
   it('evaluateCardFlight interpolates endpoints and lifts Y in a parabolic arc', () => {

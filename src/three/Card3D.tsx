@@ -164,7 +164,7 @@ export function Card3D({
   });
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
-    if (!onClick) return;
+    if (!onClick || flightRef.current.active) return;
     e.stopPropagation();
     const g = groupRef.current;
     if (g && card) {
@@ -177,17 +177,17 @@ export function Card3D({
   };
 
   const handlePointerOver = (e: ThreeEvent<PointerEvent>) => {
-    if (effectiveHoverStyle === 'none') return;
+    if (effectiveHoverStyle === 'none' || flightRef.current.active) return;
     e.stopPropagation();
     setHovered(true);
-    onHoverChange?.(true);
+    onHoverChangeRef.current?.(true);
   };
 
   const handlePointerOut = (e: ThreeEvent<PointerEvent>) => {
-    if (effectiveHoverStyle === 'none') return;
+    if (effectiveHoverStyle === 'none' || flightRef.current.active) return;
     e.stopPropagation();
     setHovered(false);
-    onHoverChange?.(false);
+    onHoverChangeRef.current?.(false);
   };
 
   const tintColor = dimmed ? '#9ca3af' : '#ffffff';

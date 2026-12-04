@@ -5,7 +5,7 @@ import { canPlayNow } from '../game/rules';
 import { useGameStore } from '../state/store';
 import type { Theme } from '../themes/types';
 import { Card3D } from './Card3D';
-import { computeStaggerDelay } from './animMath';
+import { DRAW_FLIGHT_DURATION, computeSequentialDrawDelay } from './animMath';
 import { consumeCardOrigin } from './cardOriginRegistry';
 import {
   DRAW_PILE_POS,
@@ -68,10 +68,10 @@ export function Piles({ theme }: PilesProps) {
       lastSeqRef.current = item.seq;
 
       if (item.event.type === 'draw') {
-        const bounces = Math.min(item.event.count, 8);
+        const bounces = Math.min(item.event.count, 20);
         const now = clockRef.current;
         for (let i = 0; i < bounces; i++) {
-          drawBouncesRef.current.push(now + computeStaggerDelay(i, bounces, 0.075, 0.55));
+          drawBouncesRef.current.push(now + computeSequentialDrawDelay(i, DRAW_FLIGHT_DURATION));
         }
       } else if (item.event.type === 'reshuffle') {
         shuffleTimerRef.current = 0.5;

@@ -3,7 +3,11 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useGameStore } from '../state/store';
 import type { Theme } from '../themes/types';
 import { Card3D } from './Card3D';
-import { computeStaggerDelay } from './animMath';
+import {
+  DRAW_FLIGHT_DURATION,
+  computeSequentialDrawDelay,
+  computeStaggerDelay,
+} from './animMath';
 import {
   DRAW_PILE_FACE_DOWN_TRANSFORM,
   opponentHandLayout,
@@ -18,6 +22,7 @@ interface OpponentsProps {
 interface OppSpawnMeta {
   from: CardTransform;
   delay: number;
+  duration: number;
 }
 
 export function Opponents({ theme }: OpponentsProps) {
@@ -40,12 +45,18 @@ export function Opponents({ theme }: OpponentsProps) {
     for (const player of ordered.slice(1)) {
       const prevCount = prevCountsRef.current.get(player.id) ?? 0;
       const added = Math.max(0, player.cardCount - prevCount);
+      const isDeal = prevCount === 0;
+      const duration = isDeal ? 0.46 : DRAW_FLIGHT_DURATION;
       for (let i = prevCount; i < player.cardCount; i++) {
         const key = `${player.id}-${i}`;
         if (!spawnMetaRef.current.has(key)) {
+          const delay = isDeal
+            ? computeStaggerDelay(i, added, 0.08, 0.6)
+            : computeSequentialDrawDelay(i - prevCount, duration);
           spawnMetaRef.current.set(key, {
             from: DRAW_PILE_FACE_DOWN_TRANSFORM,
-            delay: computeStaggerDelay(i - prevCount, added, 0.07, 0.5),
+            delay,
+            duration,
           });
         }
       }
@@ -93,7 +104,7 @@ export function Opponents({ theme }: OpponentsProps) {
                   target={t}
                   spawnFrom={meta?.from ?? DRAW_PILE_FACE_DOWN_TRANSFORM}
                   spawnDelay={meta?.delay ?? 0}
-                  flightDuration={0.4}
+                  flightDuration={meta?.duration ?? DRAW_FLIGHT_DURATION}
                   flightArc={0.68}
                   theme={theme}
                 />

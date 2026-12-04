@@ -13,7 +13,11 @@ import {
   playYourTurnSfx,
 } from '../audio/sfx';
 import { useGameStore } from '../state/store';
-import { computeStaggerDelay } from '../three/animMath';
+import {
+  DRAW_FLIGHT_DURATION,
+  computeSequentialDrawDelay,
+  computeStaggerDelay,
+} from '../three/animMath';
 
 export function useGameAudio(): void {
   const screen = useGameStore((s) => s.screen);
@@ -80,10 +84,10 @@ export function useGameAudio(): void {
           playCardSfx();
           break;
         case 'draw': {
-          const steps = Math.min(ev.count, 8);
+          const steps = Math.min(ev.count, 20);
           for (let i = 0; i < steps; i++) {
-            const delayMs = computeStaggerDelay(i, steps, 0.075, 0.55) * 1000;
-            schedule(() => playDrawSfx(0.92 + i * 0.03), delayMs);
+            const delayMs = computeSequentialDrawDelay(i, DRAW_FLIGHT_DURATION) * 1000;
+            schedule(() => playDrawSfx(0.92 + (i % 6) * 0.03), delayMs);
           }
           break;
         }

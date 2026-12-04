@@ -1,5 +1,7 @@
 import type { CardTransform } from './layout';
 
+export const DRAW_FLIGHT_DURATION = 0.56;
+
 export function easeOutCubic(t: number): number {
   const c = Math.max(0, Math.min(1, t));
   return 1 - Math.pow(1 - c, 3);
@@ -20,6 +22,13 @@ export function computeStaggerDelay(
   if (count <= 1 || index <= 0) return 0;
   const step = Math.min(baseStepSec, maxTotalSec / (count - 1));
   return index * step;
+}
+
+export function computeSequentialDrawDelay(
+  index: number,
+  durationSec = DRAW_FLIGHT_DURATION
+): number {
+  return index <= 0 ? 0 : index * durationSec;
 }
 
 export interface CardFlightResult {

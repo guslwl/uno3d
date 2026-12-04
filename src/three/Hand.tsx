@@ -5,7 +5,11 @@ import { canPlayNow } from '../game/rules';
 import { useGameStore } from '../state/store';
 import type { Theme } from '../themes/types';
 import { Card3D } from './Card3D';
-import { computeStaggerDelay } from './animMath';
+import {
+  DRAW_FLIGHT_DURATION,
+  computeSequentialDrawDelay,
+  computeStaggerDelay,
+} from './animMath';
 import {
   DRAW_PILE_FACE_DOWN_TRANSFORM,
   handLayout,
@@ -50,9 +54,11 @@ export function Hand({ theme }: HandProps) {
 
     let originFrom: CardTransform = DRAW_PILE_FACE_DOWN_TRANSFORM;
     let arc = 0.82;
-    let duration = 0.44;
+    let duration = DRAW_FLIGHT_DURATION;
+    let isDeal = prevIdsRef.current.size === 0;
+    let isTransfer = false;
 
-    if (view && myId && prevIdsRef.current.size > 0) {
+    if (view && myId && !isDeal) {
       const recent = pendingEvents.filter((item) => item.seq > lastSeenSeqRef.current);
       const swapEv = recent.find(
         (item) =>
@@ -72,19 +78,30 @@ export function Hand({ theme }: HandProps) {
         originFrom = seatCardSpawn(relIdx, total);
         arc = 0.85;
         duration = 0.48;
+        isTransfer = true;
       } else if (rotateEv && rotateEv.event.type === 'rotate') {
         const sourceRelIdx = (-rotateEv.event.direction + total) % total;
         originFrom = seatCardSpawn(sourceRelIdx, total);
         arc = 0.85;
         duration = 0.48;
+        isTransfer = true;
       }
+    }
+
+    if (isDeal) {
+      duration = 0.48;
     }
 
     newlyAdded.forEach((c, idx) => {
       if (!spawnInfoRef.current.has(c.id)) {
+        const delay = isDeal
+          ? computeStaggerDelay(idx, newlyAdded.length, 0.085, 0.65)
+          : isTransfer
+            ? computeStaggerDelay(idx, newlyAdded.length, 0.06, 0.4)
+            : computeSequentialDrawDelay(idx, duration);
         spawnInfoRef.current.set(c.id, {
           from: originFrom,
-          delay: computeStaggerDelay(idx, newlyAdded.length, 0.075, 0.55),
+          delay,
           arc,
           duration,
         });
