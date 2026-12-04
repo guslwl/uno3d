@@ -815,6 +815,44 @@ body,
   }
 }
 
+.pass-table-btn {
+  padding: 10px 22px;
+  border-radius: 999px;
+  border: 3px solid #ffffff;
+  background: linear-gradient(180deg, #3293bd 0%, #1e6585 100%);
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 900;
+  white-space: nowrap;
+  box-shadow: 0 5px 0 #123b4f, 0 10px 20px rgba(0, 0, 0, 0.32);
+  cursor: pointer;
+  pointer-events: auto;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, filter 0.14s ease;
+  animation: table-btn-pop 0.24s cubic-bezier(0.22, 1.35, 0.36, 1) forwards;
+}
+
+.pass-table-btn:hover {
+  transform: translateY(-2px) scale(1.05);
+  filter: brightness(1.08);
+  box-shadow: 0 7px 0 #123b4f, 0 14px 24px rgba(0, 0, 0, 0.38);
+}
+
+.pass-table-btn:active {
+  transform: translateY(3px) scale(0.98);
+  box-shadow: 0 2px 0 #123b4f, 0 5px 10px rgba(0, 0, 0, 0.28);
+}
+
+@keyframes table-btn-pop {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.75);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 /* Modals */
 .modal-overlay {
   position: fixed;

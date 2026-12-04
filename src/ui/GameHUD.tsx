@@ -165,7 +165,7 @@ export function GameHUD({ onOpenSettings }: GameHUDProps) {
       {/* Stack prompt banner */}
       {isMyTurn && view.drawPenalty > 0 && (
         <div className="stack-banner" role="status">
-          Stack a +2 / +4 or take {view.drawPenalty} cards
+          Stack a +2 / +4 or click the deck to take {view.drawPenalty} cards
         </div>
       )}
 
@@ -190,9 +190,9 @@ export function GameHUD({ onOpenSettings }: GameHUDProps) {
         </div>
       )}
 
-      {/* Bottom action bar */}
-      <div className="hud-bottom">
-        {vulnerablePlayer && (
+      {/* Bottom action bar (shown only when Catch is available) */}
+      {vulnerablePlayer && (
+        <div className="hud-bottom">
           <button
             type="button"
             className="btn btn-catch"
@@ -200,29 +200,8 @@ export function GameHUD({ onOpenSettings }: GameHUDProps) {
           >
             Catch {vulnerablePlayer.name}! (+2)
           </button>
-        )}
-
-        {isMyTurn && view.pendingDrawCardIds.length > 0 ? (
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => sendAction({ type: 'pass' })}
-          >
-            Pass Turn
-          </button>
-        ) : (
-          <button
-            type="button"
-            className={`btn ${isMyTurn && view.drawPenalty > 0 ? 'btn-catch' : 'btn-secondary'}`}
-            disabled={!isMyTurn}
-            onClick={() => sendAction({ type: 'draw' })}
-          >
-            {isMyTurn && view.drawPenalty > 0
-              ? `Take +${view.drawPenalty}`
-              : `Draw (${view.drawCount})`}
-          </button>
-        )}
-      </div>
+        </div>
+      )}
 
       <ColorPicker />
       <SwapPicker />

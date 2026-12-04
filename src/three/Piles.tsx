@@ -146,6 +146,7 @@ export function Piles({ theme }: PilesProps) {
   const mePlayer = view.players.find((p) => p.id === myId);
   const canCallUno =
     view.phase === 'playing' && view.me.hand.length <= 2 && !mePlayer?.unoCalled;
+  const canPass = isMyTurn && view.pendingDrawCardIds.length > 0;
   const drawStackCount = Math.min(5, Math.max(1, Math.ceil(view.drawCount / 16)));
 
   const handleDrawClick = () => {
@@ -158,7 +159,7 @@ export function Piles({ theme }: PilesProps) {
     <group>
       {/* Draw pile */}
       <group ref={deckGroupRef}>
-        {view.drawCount > 0 &&
+        {view.drawCount > 0 ? (
           Array.from({ length: drawStackCount }).map((_, i) => {
             const isTop = i === drawStackCount - 1;
             return (
@@ -176,7 +177,22 @@ export function Piles({ theme }: PilesProps) {
                 onClick={isTop ? handleDrawClick : undefined}
               />
             );
-          })}
+          })
+        ) : canClickDraw ? (
+          <Card3D
+            key="draw-stack-empty"
+            card={null}
+            target={{
+              position: [DRAW_PILE_POS[0], 0.015, DRAW_PILE_POS[2]],
+              rotation: [-Math.PI / 2, 0, 0.05],
+            }}
+            theme={theme}
+            hoverable
+            hoverStyle="subtle"
+            highlight
+            onClick={handleDrawClick}
+          />
+        ) : null}
       </group>
 
       {/* Discard pile */}
@@ -209,6 +225,24 @@ export function Piles({ theme }: PilesProps) {
           >
             <span className="uno-table-btn-gloss" aria-hidden="true" />
             <span className="uno-table-btn-text">UNO</span>
+          </button>
+        </Html>
+      )}
+
+      {/* Pass Turn button centered near the table action area (visible only when needed) */}
+      {canPass && (
+        <Html
+          position={[0, 0.22, 0.72]}
+          center
+          distanceFactor={8.5}
+          zIndexRange={[15, 15]}
+        >
+          <button
+            type="button"
+            className="pass-table-btn"
+            onClick={() => sendAction({ type: 'pass' })}
+          >
+            Pass Turn
           </button>
         </Html>
       )}
