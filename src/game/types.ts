@@ -1,16 +1,54 @@
 import type { GameRules } from './gameRules';
 
-export type Color = 'red' | 'yellow' | 'green' | 'blue';
+export type LightColor = 'red' | 'yellow' | 'green' | 'blue';
+export type DarkColor = 'pink' | 'teal' | 'orange' | 'purple';
+export type Color = LightColor | DarkColor;
+export type Side = 'light' | 'dark';
+export type DeckId = 'classic' | 'flip' | 'noMercy' | 'allWild' | 'chaos';
 
 export type NumberValue = '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9';
-export type ActionValue = 'skip' | 'reverse' | 'draw2';
-export type WildValue = 'wild' | 'wild4';
+export type ActionValue =
+  | 'skip'
+  | 'reverse'
+  | 'draw1'
+  | 'draw2'
+  | 'draw4'
+  | 'draw5'
+  | 'flip'
+  | 'skipAll'
+  | 'discardAll';
+export type WildValue =
+  | 'wild'
+  | 'wild2'
+  | 'wild4'
+  | 'wildReverse4'
+  | 'wild6'
+  | 'wild10'
+  | 'wildDrawColor'
+  | 'wildColorRoulette'
+  | 'wildSkip'
+  | 'wildDoubleSkip'
+  | 'wildReverse'
+  | 'wildTargetDraw2'
+  | 'wildSwap';
 export type Value = NumberValue | ActionValue | WildValue;
+
+export interface CardFace {
+  color: Color | null;
+  value: Value;
+}
 
 export interface Card {
   id: string;
   color: Color | null;
   value: Value;
+  light?: CardFace;
+  dark?: CardFace;
+}
+
+export interface PendingRoulette {
+  targetPlayerId: string;
+  playedBy: string;
 }
 
 export interface PlayerInfo {
@@ -24,12 +62,16 @@ export interface GameState {
   drawPile: Card[];
   discardPile: Card[];
   currentColor: Color;
+  activeSide: Side;
   turn: number;
   direction: 1 | -1;
   phase: 'playing' | 'finished';
   rules: GameRules;
   drawPenalty: number;
+  drawPenaltyMin: number;
   pendingDraw: { playerId: string; cardIds: string[] } | null;
+  pendingRoulette: PendingRoulette | null;
+  eliminated: string[];
   unoCalled: Record<string, boolean>;
   unoVulnerable: string | null;
   winner: string | null;
@@ -37,20 +79,34 @@ export interface GameState {
 }
 
 export type Action =
-  | { type: 'play'; cardId: string; chosenColor?: Color; swapTargetId?: string }
+  | {
+      type: 'play';
+      cardId: string;
+      chosenColor?: Color;
+      swapTargetId?: string;
+      targetPlayerId?: string;
+    }
   | { type: 'draw' }
   | { type: 'pass' }
   | { type: 'callUno' }
-  | { type: 'catchUno'; targetId: string };
+  | { type: 'catchUno'; targetId: string }
+  | { type: 'chooseRouletteColor'; color: Color };
 
 export type GameEvent =
   | { type: 'play'; playerId: string; card: Card; chosenColor?: Color }
   | { type: 'draw'; playerId: string; count: number }
   | { type: 'skip'; playerId: string }
+  | { type: 'skipAll'; playerId: string }
   | { type: 'reverse' }
   | { type: 'rotate'; direction: 1 | -1 }
   | { type: 'swap'; playerId: string; targetId: string }
   | { type: 'stack'; playerId: string; total: number }
+  | { type: 'flip'; playerId: string; side: Side }
+  | { type: 'discardAll'; playerId: string; color: Color; count: number; cardIds: string[] }
+  | { type: 'eliminated'; playerId: string; handSize: number }
+  | { type: 'rouletteStart'; playerId: string; by: string }
+  | { type: 'rouletteResult'; playerId: string; color: Color; count: number }
+  | { type: 'targetDraw'; playerId: string; targetId: string; count: number }
   | { type: 'uno'; playerId: string }
   | { type: 'caught'; playerId: string; by: string }
   | { type: 'reshuffle' }
@@ -63,6 +119,7 @@ export interface PlayerViewEntry {
   cardCount: number;
   connected?: boolean;
   unoCalled: boolean;
+  eliminated: boolean;
 }
 
 export interface PlayerView {
@@ -75,12 +132,15 @@ export interface PlayerView {
   discardTop: Card[];
   drawCount: number;
   currentColor: Color;
+  activeSide: Side;
   turnPlayerId: string;
   direction: 1 | -1;
   phase: 'playing' | 'finished';
   rules: GameRules;
   drawPenalty: number;
+  drawPenaltyMin: number;
   pendingDrawCardIds: string[];
+  pendingRoulette: PendingRoulette | null;
   unoVulnerable: string | null;
   winner: string | null;
 }

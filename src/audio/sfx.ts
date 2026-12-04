@@ -129,3 +129,71 @@ export function playWinSfx(): void {
 export function playErrorSfx(): void {
   playTone(170, 0, 0.18, 'square', 0.12, 120);
 }
+
+export function playFlipSfx(): void {
+  playSwish(0.14, 900, 3400, 0.22);
+  setTimeout(() => playSwish(0.14, 3200, 1100, 0.2), 110);
+  playTone(392, 0, 0.16, 'triangle', 0.16, 587.33);
+  playTone(587.33, 0.11, 0.22, 'triangle', 0.18, 783.99);
+}
+
+export function playEliminatedSfx(): void {
+  playTone(220, 0, 0.24, 'sawtooth', 0.16, 95);
+  playTone(146.83, 0.15, 0.34, 'sine', 0.22, 65);
+}
+
+export function playBigPenaltySfx(): void {
+  playTone(196, 0, 0.15, 'triangle', 0.22, 110);
+  playTone(440, 0.06, 0.18, 'sawtooth', 0.11, 311.13);
+}
+
+export function playHeavySlamSfx(tier: 'medium' | 'heavy' | 'mega'): void {
+  if (tier === 'mega') {
+    playSwish(0.18, 800, 320, 0.34);
+    playTone(130, 0, 0.28, 'sine', 0.32, 42);
+    playTone(196, 0.02, 0.22, 'sawtooth', 0.16, 98);
+    playTone(587.33, 0.05, 0.28, 'triangle', 0.2);
+  } else if (tier === 'heavy') {
+    playSwish(0.15, 950, 420, 0.28);
+    playTone(150, 0, 0.22, 'sine', 0.26, 52);
+    playTone(493.88, 0.04, 0.2, 'triangle', 0.16);
+  } else {
+    playSwish(0.12, 1100, 520, 0.22);
+    playTone(165, 0, 0.16, 'sine', 0.22, 60);
+  }
+}
+
+export function playTargetHitSfx(): void {
+  playTone(740, 0, 0.08, 'triangle', 0.16, 980);
+  playTone(220, 0.18, 0.16, 'sawtooth', 0.14, 110);
+}
+
+export function playRouletteSpinSfx(): void {
+  const ticks = [0, 0.055, 0.12, 0.195, 0.28, 0.38];
+  ticks.forEach((delay, idx) => {
+    playTone(620 + idx * 45, delay, 0.04, 'triangle', 0.12);
+  });
+}
+
+export function playRouletteLockSfx(): void {
+  playTone(523.25, 0, 0.1, 'triangle', 0.18);
+  playTone(783.99, 0.07, 0.22, 'triangle', 0.22);
+}
+
+export function playSkipAllSfx(): void {
+  [523.25, 659.25, 783.99].forEach((freq, i) => {
+    playTone(freq, i * 0.055, 0.14, 'sine', 0.16, freq * 0.65);
+  });
+}
+
+export function playDiscardCascadeSfx(count: number): void {
+  const steps = Math.min(8, Math.max(1, count));
+  for (let i = 0; i < steps; i++) {
+    setTimeout(() => {
+      playSwish(0.08, 1500 + i * 190, 3200, 0.18);
+    }, i * 62);
+  }
+  setTimeout(() => {
+    playTone(170, 0, 0.14, 'sine', 0.22, 70);
+  }, steps * 62);
+}

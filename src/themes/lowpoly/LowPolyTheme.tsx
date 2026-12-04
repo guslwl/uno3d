@@ -1,33 +1,64 @@
 import { useFrame } from '@react-three/fiber';
 import { useMemo, useRef, type FC } from 'react';
 import * as THREE from 'three';
-import type { Theme } from '../types';
+import type { Theme, ThemeSceneProps } from '../types';
 
-function SkyDome() {
-  const geometry = useMemo(() => {
+const SKY_LIGHT_TOP = new THREE.Color('#7ec8ff');
+const SKY_LIGHT_MID = new THREE.Color('#bfe6ff');
+const SKY_LIGHT_BOT = new THREE.Color('#ffe8c6');
+
+const SKY_DARK_TOP = new THREE.Color('#090517');
+const SKY_DARK_MID = new THREE.Color('#1d1145');
+const SKY_DARK_BOT = new THREE.Color('#4c1d57');
+
+function SkyDome({ darkSide = false }: ThemeSceneProps) {
+  const darkFactorRef = useRef(0);
+  const { geometry, colorAttr, topTmp, midTmp, botTmp, vertTmp } = useMemo(() => {
     const geo = new THREE.SphereGeometry(42, 16, 12);
     const pos = geo.attributes.position!;
     const colors = new Float32Array(pos.count * 3);
-    const topColor = new THREE.Color('#7ec8ff');
-    const midColor = new THREE.Color('#bfe6ff');
-    const bottomColor = new THREE.Color('#ffe8c6');
-    const tmp = new THREE.Color();
+    const attr = new THREE.BufferAttribute(colors, 3);
+    geo.setAttribute('color', attr);
+    return {
+      geometry: geo,
+      colorAttr: attr,
+      topTmp: new THREE.Color(),
+      midTmp: new THREE.Color(),
+      botTmp: new THREE.Color(),
+      vertTmp: new THREE.Color(),
+    };
+  }, []);
 
+  useFrame((_, rawDelta) => {
+    const dt = Math.min(rawDelta, 0.05);
+    const target = darkSide ? 1 : 0;
+    const prev = darkFactorRef.current;
+    const next = THREE.MathUtils.damp(prev, target, 5.5, dt);
+    if (Math.abs(next - prev) < 0.0005 && prev !== 0 && next === target) {
+      // still update one final time if snapping
+    }
+    if (Math.abs(next - prev) < 0.0002 && Math.abs(next - target) < 0.0002 && prev === target) {
+      return;
+    }
+    darkFactorRef.current = next;
+
+    topTmp.lerpColors(SKY_LIGHT_TOP, SKY_DARK_TOP, next);
+    midTmp.lerpColors(SKY_LIGHT_MID, SKY_DARK_MID, next);
+    botTmp.lerpColors(SKY_LIGHT_BOT, SKY_DARK_BOT, next);
+
+    const pos = geometry.attributes.position!;
     for (let i = 0; i < pos.count; i++) {
       const y = pos.getY(i);
       const t = THREE.MathUtils.clamp((y + 10) / 45, 0, 1);
       if (t < 0.45) {
-        tmp.lerpColors(bottomColor, midColor, t / 0.45);
+        vertTmp.lerpColors(botTmp, midTmp, t / 0.45);
       } else {
-        tmp.lerpColors(midColor, topColor, (t - 0.45) / 0.55);
+        vertTmp.lerpColors(midTmp, topTmp, (t - 0.45) / 0.55);
       }
-      colors[i * 3] = tmp.r;
-      colors[i * 3 + 1] = tmp.g;
-      colors[i * 3 + 2] = tmp.b;
+      colorAttr.setXYZ(i, vertTmp.r, vertTmp.g, vertTmp.b);
     }
-    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    return geo;
-  }, []);
+    colorAttr.needsUpdate = true;
+  });
 
   return (
     <mesh geometry={geometry}>
@@ -136,15 +167,63 @@ function Clouds() {
   );
 }
 
-const Environment: FC = () => {
+const BG_LIGHT = new THREE.Color('#b8e4ff');
+const BG_DARK = new THREE.Color('#140d29');
+const FOG_LIGHT = new THREE.Color('#d8f0ff');
+const FOG_DARK = new THREE.Color('#1d123b');
+const HEMI_SKY_LIGHT = new THREE.Color('#fffaf0');
+const HEMI_SKY_DARK = new THREE.Color('#c084fc');
+const HEMI_GND_LIGHT = new THREE.Color('#69b856');
+const HEMI_GND_DARK = new THREE.Color('#1e1b4b');
+const DIR_LIGHT = new THREE.Color('#fff3d8');
+const DIR_DARK = new THREE.Color('#f472b6');
+
+const Environment: FC<ThemeSceneProps> = ({ darkSide = false }) => {
+  const bgRef = useRef<THREE.Color>(null);
+  const fogRef = useRef<THREE.Fog>(null);
+  const hemiRef = useRef<THREE.HemisphereLight>(null);
+  const dirRef = useRef<THREE.DirectionalLight>(null);
+
+  useFrame((_, rawDelta) => {
+    const dt = Math.min(rawDelta, 0.05);
+    const alpha = 1 - Math.exp(-5.5 * dt);
+
+    if (bgRef.current) {
+      bgRef.current.lerp(darkSide ? BG_DARK : BG_LIGHT, alpha);
+    }
+    if (fogRef.current) {
+      fogRef.current.color.lerp(darkSide ? FOG_DARK : FOG_LIGHT, alpha);
+    }
+    if (hemiRef.current) {
+      hemiRef.current.color.lerp(darkSide ? HEMI_SKY_DARK : HEMI_SKY_LIGHT, alpha);
+      hemiRef.current.groundColor.lerp(darkSide ? HEMI_GND_DARK : HEMI_GND_LIGHT, alpha);
+      hemiRef.current.intensity = THREE.MathUtils.damp(
+        hemiRef.current.intensity,
+        darkSide ? 0.72 : 0.95,
+        5.5,
+        dt
+      );
+    }
+    if (dirRef.current) {
+      dirRef.current.color.lerp(darkSide ? DIR_DARK : DIR_LIGHT, alpha);
+      dirRef.current.intensity = THREE.MathUtils.damp(
+        dirRef.current.intensity,
+        darkSide ? 0.88 : 1.35,
+        5.5,
+        dt
+      );
+    }
+  });
+
   return (
     <>
-      <color attach="background" args={['#b8e4ff']} />
-      <fog attach="fog" args={['#d8f0ff', 18, 45]} />
-      <SkyDome />
+      <color ref={bgRef} attach="background" args={['#b8e4ff']} />
+      <fog ref={fogRef} attach="fog" args={['#d8f0ff', 18, 45]} />
+      <SkyDome darkSide={darkSide} />
 
-      <hemisphereLight args={['#fffaf0', '#69b856', 0.95]} />
+      <hemisphereLight ref={hemiRef} args={['#fffaf0', '#69b856', 0.95]} />
       <directionalLight
+        ref={dirRef}
         position={[7, 13, 7]}
         intensity={1.35}
         color="#fff3d8"
@@ -192,13 +271,32 @@ const Environment: FC = () => {
   );
 };
 
-const Table: FC = () => {
+const MAT_LIGHT = new THREE.Color('#315872');
+const MAT_DARK = new THREE.Color('#191130');
+const RIM_LIGHT = new THREE.Color('#f2c14e');
+const RIM_DARK = new THREE.Color('#ec4899');
+
+const Table: FC<ThemeSceneProps> = ({ darkSide = false }) => {
+  const playmatMatRef = useRef<THREE.MeshStandardMaterial>(null);
+  const rimMatRef = useRef<THREE.MeshStandardMaterial>(null);
+
   const legOffsets: [number, number][] = [
     [-2.0, -2.0],
     [2.0, -2.0],
     [2.0, 2.0],
     [-2.0, 2.0],
   ];
+
+  useFrame((_, rawDelta) => {
+    const dt = Math.min(rawDelta, 0.05);
+    const alpha = 1 - Math.exp(-6 * dt);
+    if (playmatMatRef.current) {
+      playmatMatRef.current.color.lerp(darkSide ? MAT_DARK : MAT_LIGHT, alpha);
+    }
+    if (rimMatRef.current) {
+      rimMatRef.current.color.lerp(darkSide ? RIM_DARK : RIM_LIGHT, alpha);
+    }
+  });
 
   return (
     <group>
@@ -211,13 +309,13 @@ const Table: FC = () => {
       {/* Playmat inlay flush at y = 0 */}
       <mesh position={[0, -0.008, 0]} receiveShadow>
         <cylinderGeometry args={[2.9, 2.9, 0.016, 12]} />
-        <meshStandardMaterial color="#315872" flatShading roughness={0.88} />
+        <meshStandardMaterial ref={playmatMatRef} color="#315872" flatShading roughness={0.88} />
       </mesh>
 
       {/* Table rim accent ring */}
       <mesh position={[0, 0.002, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <ringGeometry args={[2.88, 3.0, 12]} />
-        <meshStandardMaterial color="#f2c14e" flatShading roughness={0.7} />
+        <meshStandardMaterial ref={rimMatRef} color="#f2c14e" flatShading roughness={0.7} />
       </mesh>
 
       {/* Chunky low-poly legs */}

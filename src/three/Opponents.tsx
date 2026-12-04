@@ -5,7 +5,7 @@ import type { Theme } from '../themes/types';
 import { Card3D } from './Card3D';
 import {
   DRAW_FLIGHT_DURATION,
-  computeSequentialDrawDelay,
+  computeAdaptiveDrawDelay,
   computeStaggerDelay,
 } from './animMath';
 import {
@@ -17,6 +17,7 @@ import {
 
 interface OpponentsProps {
   theme: Theme;
+  flipTrigger?: number;
 }
 
 interface OppSpawnMeta {
@@ -25,7 +26,7 @@ interface OppSpawnMeta {
   duration: number;
 }
 
-export function Opponents({ theme }: OpponentsProps) {
+export function Opponents({ theme, flipTrigger = 0 }: OpponentsProps) {
   const view = useGameStore((s) => s.view);
   const myId = useGameStore((s) => s.myId);
 
@@ -52,7 +53,7 @@ export function Opponents({ theme }: OpponentsProps) {
         if (!spawnMetaRef.current.has(key)) {
           const delay = isDeal
             ? computeStaggerDelay(i, added, 0.08, 0.6)
-            : computeSequentialDrawDelay(i - prevCount, duration);
+            : computeAdaptiveDrawDelay(i - prevCount, added);
           spawnMetaRef.current.set(key, {
             from: DRAW_PILE_FACE_DOWN_TRANSFORM,
             delay,
@@ -84,38 +85,62 @@ export function Opponents({ theme }: OpponentsProps) {
 
   if (!view || !myId) return null;
 
+  const mercyLimit = view.rules.mercyLimit;
+
   return (
     <group>
       {ordered.slice(1).map((player, offset) => {
         const relIndex = offset + 1;
         const transforms = opponentHandLayout(relIndex, total, player.cardCount);
         const [lx, , lz] = seatPosition(relIndex, total, 2.75, 2.35);
-        const isTurn = view.phase === 'playing' && view.turnPlayerId === player.id;
+        const isTurn = view.phase === 'playing' && view.turnPlayerId === player.id && !player.eliminated;
+        const inMercyDanger =
+          !player.eliminated && mercyLimit > 0 && player.cardCount >= mercyLimit - 5;
 
         return (
           <group key={player.id}>
-            {transforms.map((t, i) => {
-              const key = `${player.id}-${i}`;
-              const meta = spawnMetaRef.current.get(key);
-              return (
-                <Card3D
-                  key={key}
-                  card={null}
-                  target={t}
-                  spawnFrom={meta?.from ?? DRAW_PILE_FACE_DOWN_TRANSFORM}
-                  spawnDelay={meta?.delay ?? 0}
-                  flightDuration={meta?.duration ?? DRAW_FLIGHT_DURATION}
-                  flightArc={0.68}
-                  theme={theme}
-                />
-              );
-            })}
+            {!player.eliminated &&
+              transforms.map((t, i) => {
+                const key = `${player.id}-${i}`;
+                const meta = spawnMetaRef.current.get(key);
+                return (
+                  <Card3D
+                    key={key}
+                    card={null}
+                    target={t}
+                    spawnFrom={meta?.from ?? DRAW_PILE_FACE_DOWN_TRANSFORM}
+                    spawnDelay={meta?.delay ?? 0}
+                    flightDuration={meta?.duration ?? DRAW_FLIGHT_DURATION}
+                    flightArc={0.68}
+                    theme={theme}
+                    side={view.activeSide}
+                    deckId={view.rules.deckId}
+                    flipTrigger={flipTrigger}
+                    flipDelay={
+                      0.18 +
+                      offset * 0.07 +
+                      computeStaggerDelay(i, player.cardCount, 0.025, 0.22)
+                    }
+                    flipArc={0.34}
+                  />
+                );
+              })}
 
             <Html position={[lx, 1.18, lz]} center distanceFactor={9}>
-              <div className={`seat-tag ${isTurn ? 'seat-tag-turn' : ''}`}>
+              <div
+                className={`seat-tag ${isTurn ? 'seat-tag-turn' : ''} ${
+                  player.eliminated ? 'seat-tag-eliminated' : ''
+                } ${inMercyDanger ? 'seat-tag-danger' : ''}`}
+              >
                 <span>{player.name}</span>
-                <span>({player.cardCount})</span>
-                {player.unoCalled && player.cardCount <= 2 && (
+                {player.eliminated ? (
+                  <span className="seat-tag-out">OUT</span>
+                ) : (
+                  <span>
+                    ({mercyLimit > 0 ? `${player.cardCount}/${mercyLimit}` : player.cardCount})
+                  </span>
+                )}
+                {!player.eliminated && player.unoCalled && player.cardCount <= 2 && (
                   <span className="seat-tag-uno">UNO</span>
                 )}
                 {player.connected === false && (

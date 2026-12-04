@@ -1,33 +1,44 @@
 import { useGameStore } from '../state/store';
 
 export function SwapPicker() {
-  const pendingSwapCardId = useGameStore((s) => s.pendingSwapCardId);
+  const pendingPlay = useGameStore((s) => s.pendingPlay);
   const view = useGameStore((s) => s.view);
   const myId = useGameStore((s) => s.myId);
-  const openSwapPicker = useGameStore((s) => s.openSwapPicker);
-  const sendAction = useGameStore((s) => s.sendAction);
+  const resolvePendingTarget = useGameStore((s) => s.resolvePendingTarget);
+  const cancelPendingPlay = useGameStore((s) => s.cancelPendingPlay);
 
-  if (!pendingSwapCardId || !view || !myId) return null;
+  if (
+    !pendingPlay ||
+    (pendingPlay.needsColor && !pendingPlay.chosenColor) ||
+    !pendingPlay.needsTarget ||
+    pendingPlay.targetPlayerId ||
+    !view ||
+    !myId
+  ) {
+    return null;
+  }
 
-  const opponents = view.players.filter((p) => p.id !== myId);
+  const opponents = view.players.filter((p) => p.id !== myId && !p.eliminated);
+  const isDrawTarget = pendingPlay.targetKind === 'draw2';
 
   return (
-    <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="Choose player to swap hands">
+    <div
+      className="modal-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label={isDrawTarget ? 'Choose player to draw 2 cards' : 'Choose player to swap hands'}
+    >
       <div className="card-panel modal-panel">
-        <h2 className="modal-title">Swap Hands With</h2>
+        <h2 className="modal-title">
+          {isDrawTarget ? 'Choose Target (+2)' : 'Swap Hands With'}
+        </h2>
         <div className="swap-list">
           {opponents.map((p) => (
             <button
               key={p.id}
               type="button"
               className="swap-choice-btn"
-              onClick={() =>
-                sendAction({
-                  type: 'play',
-                  cardId: pendingSwapCardId,
-                  swapTargetId: p.id,
-                })
-              }
+              onClick={() => resolvePendingTarget(p.id)}
             >
               <span>{p.name}</span>
               <span className="swap-count">
@@ -39,7 +50,7 @@ export function SwapPicker() {
         <button
           type="button"
           className="btn btn-ghost"
-          onClick={() => openSwapPicker(null)}
+          onClick={cancelPendingPlay}
         >
           Cancel
         </button>

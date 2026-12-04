@@ -165,6 +165,30 @@ export class HostCore {
       return;
     }
 
+    if (this.gameState.pendingRoulette) {
+      const rouletteTargetId = this.gameState.pendingRoulette.targetPlayerId;
+      const roulettePlayer = this.players.find((p) => p.id === rouletteTargetId);
+      if (roulettePlayer && !roulettePlayer.connected && roulettePlayer.disconnectedAt !== null) {
+        const graceStart = Math.max(roulettePlayer.disconnectedAt, this.gameState.lastActionAt);
+        if (now - graceStart >= DISCONNECT_GRACE_MS) {
+          const fallbackColor = this.gameState.activeSide === 'dark' ? 'pink' : 'red';
+          const res = applyAction(
+            this.gameState,
+            roulettePlayer.id,
+            { type: 'chooseRouletteColor', color: fallbackColor },
+            this.rng,
+            now
+          );
+          if (res.ok) {
+            this.gameState = res.state;
+            this.broadcastState(res.events);
+            this.save();
+          }
+        }
+      }
+      return;
+    }
+
     const turnPlayerId = this.gameState.players[this.gameState.turn]?.id;
     if (!turnPlayerId) return;
 
@@ -228,6 +252,13 @@ export class HostCore {
     core.rules = sanitizeRules(snapshot.rules);
     core.nextPlayerNum = snapshot.nextPlayerNum;
     core.gameState = snapshot.gameState ? structuredClone(snapshot.gameState) : null;
+    if (core.gameState) {
+      core.gameState.activeSide ??= 'light';
+      core.gameState.drawPenaltyMin ??= 0;
+      core.gameState.eliminated ??= [];
+      core.gameState.pendingRoulette ??= null;
+      core.gameState.rules = sanitizeRules(core.gameState.rules);
+    }
     const restoredAt = core.now();
     core.players = snapshot.players.map((p) => ({
       id: p.id,

@@ -1,7 +1,12 @@
 import { create } from 'zustand';
 import { setAudioSettings, unlockAudio } from '../audio/audio';
-import { DEFAULT_RULES, sanitizeRules, type GameRules } from '../game/gameRules';
-import type { Action, GameEvent, PlayerView } from '../game/types';
+import {
+  DEFAULT_RULES,
+  getDeckPresetRules,
+  sanitizeRules,
+  type GameRules,
+} from '../game/gameRules';
+import type { Action, Color, DeckId, GameEvent, PlayerView, Value } from '../game/types';
 import { joinLobby, type ClientHandle } from '../net/client';
 import { startHosting, type HostHandle } from '../net/host';
 import type { HostSnapshot } from '../net/hostCore';
@@ -17,6 +22,15 @@ export interface Settings {
   sfxVolume: number;
   muted: boolean;
   themeId: string;
+}
+
+export interface PendingPlay {
+  cardId: string;
+  needsColor: boolean;
+  needsTarget: boolean;
+  targetKind: 'swap' | 'draw2' | null;
+  chosenColor?: Color;
+  targetPlayerId?: string;
 }
 
 export interface QueuedEvent {
@@ -83,6 +97,48 @@ function persistRules(rules: GameRules) {
   }
 }
 
+function formatCardValue(value: Value): string {
+  switch (value) {
+    case 'draw1':
+      return '+1';
+    case 'draw2':
+    case 'wild2':
+      return value === 'wild2' ? 'WILD +2' : '+2';
+    case 'draw4':
+      return '+4';
+    case 'draw5':
+      return '+5';
+    case 'wild4':
+      return 'WILD +4';
+    case 'wildReverse4':
+      return 'WILD REVERSE +4';
+    case 'wild6':
+      return 'WILD +6';
+    case 'wild10':
+      return 'WILD +10';
+    case 'wildDrawColor':
+      return 'WILD DRAW COLOR';
+    case 'wildColorRoulette':
+      return 'COLOR ROULETTE';
+    case 'skipAll':
+      return 'SKIP EVERYONE';
+    case 'discardAll':
+      return 'DISCARD ALL';
+    case 'wildSkip':
+      return 'WILD SKIP';
+    case 'wildDoubleSkip':
+      return 'WILD DOUBLE SKIP';
+    case 'wildReverse':
+      return 'WILD REVERSE';
+    case 'wildTargetDraw2':
+      return 'WILD TARGET +2';
+    case 'wildSwap':
+      return 'WILD SWAP';
+    default:
+      return value.toUpperCase();
+  }
+}
+
 function formatEventText(ev: GameEvent, players: { id: string; name: string }[]): string {
   const nameOf = (id: string) => players.find((p) => p.id === id)?.name ?? 'Player';
   switch (ev.type) {
@@ -92,12 +148,14 @@ function formatEventText(ev: GameEvent, players: { id: string; name: string }[])
         : ev.card.color
           ? ` ${ev.card.color}`
           : '';
-      return `${nameOf(ev.playerId)} played${colorLabel} ${ev.card.value.toUpperCase()}`;
+      return `${nameOf(ev.playerId)} played${colorLabel} ${formatCardValue(ev.card.value)}`;
     }
     case 'draw':
       return `${nameOf(ev.playerId)} drew ${ev.count} card${ev.count > 1 ? 's' : ''}`;
     case 'skip':
       return `${nameOf(ev.playerId)} was skipped`;
+    case 'skipAll':
+      return `${nameOf(ev.playerId)} skipped everyone!`;
     case 'reverse':
       return 'Direction reversed!';
     case 'rotate':
@@ -106,6 +164,18 @@ function formatEventText(ev: GameEvent, players: { id: string; name: string }[])
       return `${nameOf(ev.playerId)} swapped hands with ${nameOf(ev.targetId)}`;
     case 'stack':
       return `Stack! ${nameOf(ev.playerId)} must draw ${ev.total} or stack`;
+    case 'flip':
+      return `${nameOf(ev.playerId)} flipped to ${ev.side.toUpperCase()} side!`;
+    case 'discardAll':
+      return `${nameOf(ev.playerId)} discarded ${ev.count} ${ev.color} card${ev.count > 1 ? 's' : ''}!`;
+    case 'eliminated':
+      return `${nameOf(ev.playerId)} hit ${ev.handSize} cards and was eliminated!`;
+    case 'rouletteStart':
+      return `${nameOf(ev.playerId)} must spin Color Roulette!`;
+    case 'rouletteResult':
+      return `${nameOf(ev.playerId)} picked ${ev.color} and drew ${ev.count}!`;
+    case 'targetDraw':
+      return `${nameOf(ev.playerId)} made ${nameOf(ev.targetId)} draw ${ev.count}!`;
     case 'uno':
       return `${nameOf(ev.playerId)} called UNO!`;
     case 'caught':
@@ -155,8 +225,7 @@ interface GameStore {
   error: string | null;
   eventLog: EventLogEntry[];
   pendingEvents: QueuedEvent[];
-  pendingWildCardId: string | null;
-  pendingSwapCardId: string | null;
+  pendingPlay: PendingPlay | null;
   settings: Settings;
 
   createLobby: (name: string) => Promise<void>;
@@ -165,12 +234,15 @@ interface GameStore {
   startGame: () => void;
   rematch: () => void;
   kickPlayer: (playerId: string) => void;
+  selectDeck: (deckId: DeckId) => void;
   updateRules: (partial: Partial<GameRules>) => void;
   leaveLobby: () => void;
   retryConnection: () => void;
   sendAction: (action: Action) => void;
-  openWildPicker: (cardId: string | null) => void;
-  openSwapPicker: (cardId: string | null) => void;
+  startPendingPlay: (play: PendingPlay) => void;
+  resolvePendingColor: (color: Color) => void;
+  resolvePendingTarget: (targetId: string) => void;
+  cancelPendingPlay: () => void;
   clearError: () => void;
   updateSettings: (partial: Partial<Settings>) => void;
 }
@@ -200,8 +272,7 @@ export const useGameStore = create<GameStore>((set, get) => {
           },
           screen: msg.phase === 'lobby' ? 'lobby' : s.screen,
           view: msg.phase === 'lobby' ? null : s.view,
-          pendingWildCardId: msg.phase === 'lobby' ? null : s.pendingWildCardId,
-          pendingSwapCardId: msg.phase === 'lobby' ? null : s.pendingSwapCardId,
+          pendingPlay: msg.phase === 'lobby' ? null : s.pendingPlay,
         }));
         break;
       case 'state': {
@@ -235,8 +306,7 @@ export const useGameStore = create<GameStore>((set, get) => {
           lobby: null,
           view: null,
           connection: 'idle',
-          pendingWildCardId: null,
-          pendingSwapCardId: null,
+          pendingPlay: null,
           error: `Could not join: ${msg.reason}`,
         });
         break;
@@ -251,8 +321,7 @@ export const useGameStore = create<GameStore>((set, get) => {
           lobby: null,
           view: null,
           connection: 'idle',
-          pendingWildCardId: null,
-          pendingSwapCardId: null,
+          pendingPlay: null,
           error: 'You were removed from the lobby by the host.',
         });
         break;
@@ -270,8 +339,7 @@ export const useGameStore = create<GameStore>((set, get) => {
       error: null,
       eventLog: [],
       pendingEvents: [],
-      pendingWildCardId: null,
-      pendingSwapCardId: null,
+      pendingPlay: null,
     });
 
     try {
@@ -296,8 +364,7 @@ export const useGameStore = create<GameStore>((set, get) => {
         lobby: null,
         view: null,
         connection: 'idle',
-        pendingWildCardId: null,
-        pendingSwapCardId: null,
+        pendingPlay: null,
         error: err instanceof Error ? err.message : 'Failed to create lobby',
       });
       return false;
@@ -313,8 +380,7 @@ export const useGameStore = create<GameStore>((set, get) => {
       error: null,
       eventLog: [],
       pendingEvents: [],
-      pendingWildCardId: null,
-      pendingSwapCardId: null,
+      pendingPlay: null,
     });
 
     clientHandle = joinLobby({
@@ -343,8 +409,7 @@ export const useGameStore = create<GameStore>((set, get) => {
     error: null,
     eventLog: [],
     pendingEvents: [],
-    pendingWildCardId: null,
-    pendingSwapCardId: null,
+    pendingPlay: null,
     settings: initialSettings,
 
     async createLobby(name) {
@@ -389,6 +454,10 @@ export const useGameStore = create<GameStore>((set, get) => {
       sendClientMsg({ type: 'kick', playerId });
     },
 
+    selectDeck(deckId) {
+      get().updateRules(getDeckPresetRules(deckId));
+    },
+
     updateRules(partial) {
       const current = get().lobby?.rules ?? DEFAULT_RULES;
       const merged = sanitizeRules({ ...current, ...partial });
@@ -417,8 +486,7 @@ export const useGameStore = create<GameStore>((set, get) => {
         error: null,
         eventLog: [],
         pendingEvents: [],
-        pendingWildCardId: null,
-        pendingSwapCardId: null,
+        pendingPlay: null,
       });
     },
 
@@ -436,16 +504,46 @@ export const useGameStore = create<GameStore>((set, get) => {
 
     sendAction(action) {
       unlockAudio();
-      set({ error: null, pendingWildCardId: null, pendingSwapCardId: null });
+      set({ error: null, pendingPlay: null });
       sendClientMsg({ type: 'action', action });
     },
 
-    openWildPicker(cardId) {
-      set({ pendingWildCardId: cardId });
+    startPendingPlay(play) {
+      set({ pendingPlay: play });
     },
 
-    openSwapPicker(cardId) {
-      set({ pendingSwapCardId: cardId });
+    resolvePendingColor(color) {
+      const p = get().pendingPlay;
+      if (!p) return;
+      if (p.needsTarget && !p.targetPlayerId) {
+        set({ pendingPlay: { ...p, chosenColor: color } });
+      } else {
+        get().sendAction({
+          type: 'play',
+          cardId: p.cardId,
+          chosenColor: color,
+          ...(p.targetKind === 'swap' && p.targetPlayerId
+            ? { swapTargetId: p.targetPlayerId }
+            : {}),
+          ...(p.targetPlayerId ? { targetPlayerId: p.targetPlayerId } : {}),
+        });
+      }
+    },
+
+    resolvePendingTarget(targetId) {
+      const p = get().pendingPlay;
+      if (!p) return;
+      get().sendAction({
+        type: 'play',
+        cardId: p.cardId,
+        ...(p.chosenColor ? { chosenColor: p.chosenColor } : {}),
+        ...(p.targetKind === 'swap' ? { swapTargetId: targetId } : {}),
+        targetPlayerId: targetId,
+      });
+    },
+
+    cancelPendingPlay() {
+      set({ pendingPlay: null });
     },
 
     clearError() {

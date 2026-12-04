@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createDeck, isNumberCard } from './deck';
-import { DEFAULT_RULES, sanitizeRules } from './gameRules';
+import { DEFAULT_RULES, getDeckPresetRules, sanitizeRules } from './gameRules';
 import { createRng } from './rng';
-import { applyAction, canPlay, createGame } from './rules';
+import { applyAction, canPlay, canPlayNow, createGame } from './rules';
 import type { Card, GameState, PlayerInfo } from './types';
 import { toPlayerView } from './view';
 
@@ -31,12 +31,16 @@ function makeState(overrides: Partial<GameState>): GameState {
     ],
     discardPile: [{ id: 'r-0', color: 'red', value: '0' }],
     currentColor: 'red',
+    activeSide: 'light',
     turn: 0,
     direction: 1,
     phase: 'playing',
     rules: { ...DEFAULT_RULES },
     drawPenalty: 0,
+    drawPenaltyMin: 0,
     pendingDraw: null,
+    pendingRoulette: null,
+    eliminated: [],
     unoCalled: { p1: false, p2: false, p3: false },
     unoVulnerable: null,
     winner: null,
@@ -366,23 +370,35 @@ describe('house rules', () => {
     expect(sanitizeRules(null)).toEqual(DEFAULT_RULES);
     expect(
       sanitizeRules({
+        deckId: 'noMercy',
         drawMode: 'untilPlayable',
         drawCount: 99,
         zeroRotate: 1,
         sevenSwap: false,
         stacking: 'yes',
+        strictStacking: false,
+        mercyLimit: 25,
       })
     ).toEqual({
+      deckId: 'noMercy',
       drawMode: 'untilPlayable',
       drawCount: 5,
       zeroRotate: true,
       sevenSwap: false,
       stacking: true,
+      strictStacking: false,
+      mercyLimit: 25,
     });
-    expect(sanitizeRules({ drawCount: -3 })).toEqual({
+    expect(sanitizeRules({ drawCount: -3, mercyLimit: 5, deckId: 'bogus' })).toEqual({
       ...DEFAULT_RULES,
       drawCount: 1,
+      strictStacking: true,
+      mercyLimit: 10,
+      deckId: 'classic',
     });
+    expect(getDeckPresetRules('noMercy').mercyLimit).toBe(25);
+    expect(getDeckPresetRules('noMercy').stacking).toBe(true);
+    expect(getDeckPresetRules('allWild').stacking).toBe(true);
   });
 
   it('supports draw count = 3', () => {
@@ -618,6 +634,538 @@ describe('house rules', () => {
     if (wildStack.ok) {
       expect(wildStack.state.drawPenalty).toBe(6);
       expect(wildStack.state.currentColor).toBe('green');
+    }
+  });
+});
+
+describe('new decks & deck mechanics', () => {
+  it('creates all 5 decks with expected card counts and unique ids', () => {
+    const expected: Array<[Parameters<typeof createDeck>[0], number]> = [
+      ['classic', 108],
+      ['flip', 112],
+      ['noMercy', 168],
+      ['allWild', 112],
+      ['chaos', 132],
+    ];
+    for (const [deckId, count] of expected) {
+      const deck = createDeck(deckId);
+      expect(deck).toHaveLength(count);
+      expect(new Set(deck.map((c) => c.id)).size).toBe(count);
+    }
+
+    // Flip deck guarantees light/dark faces and non-wild pairing for flip cards
+    const flipDeck = createDeck('flip');
+    for (const card of flipDeck) {
+      expect(card.light).toBeDefined();
+      expect(card.dark).toBeDefined();
+      if (card.light?.value === 'flip') {
+        expect(card.dark?.color).not.toBeNull();
+      }
+      if (card.dark?.value === 'flip') {
+        expect(card.light?.color).not.toBeNull();
+      }
+    }
+  });
+
+  it('starts games properly across all 5 decks', () => {
+    const rng = createRng(12);
+    for (const deckId of ['classic', 'flip', 'noMercy', 'allWild', 'chaos'] as const) {
+      const rules = getDeckPresetRules(deckId);
+      const state = createGame(p3, rng, 100, rules);
+      expect(state.activeSide).toBe('light');
+      expect(state.eliminated).toEqual([]);
+      expect(state.pendingRoulette).toBeNull();
+      if (deckId === 'allWild') {
+        expect(state.discardPile[0]!.value).toBe('wild');
+      } else {
+        expect(isNumberCard(state.discardPile[0]!)).toBe(true);
+      }
+    }
+  });
+
+  it('supports UNO Flip!: draw1, wild2, flip to dark side, draw5, skipAll, wildDrawColor', () => {
+    const rng = createRng(5);
+    const flipState = makeState({
+      rules: getDeckPresetRules('flip'),
+      hands: {
+        p1: [
+          {
+            id: 'f-flip',
+            color: 'red',
+            value: 'flip',
+            light: { color: 'red', value: 'flip' },
+            dark: { color: 'purple', value: '7' },
+          },
+          {
+            id: 'f-draw5',
+            color: 'blue',
+            value: '3',
+            light: { color: 'blue', value: '3' },
+            dark: { color: 'purple', value: 'draw5' },
+          },
+          {
+            id: 'f-skipall',
+            color: 'green',
+            value: '4',
+            light: { color: 'green', value: '4' },
+            dark: { color: 'purple', value: 'skipAll' },
+          },
+        ],
+        p2: [
+          {
+            id: 'f-p2',
+            color: 'yellow',
+            value: '5',
+            light: { color: 'yellow', value: '5' },
+            dark: { color: 'teal', value: '2' },
+          },
+        ],
+        p3: [
+          {
+            id: 'f-p3',
+            color: 'red',
+            value: '6',
+            light: { color: 'red', value: '6' },
+            dark: { color: 'pink', value: 'wildDrawColor' },
+          },
+        ],
+      },
+      drawPile: [
+        {
+          id: 'f-d0',
+          color: 'red',
+          value: '1',
+          light: { color: 'red', value: '1' },
+          dark: { color: 'pink', value: '4' },
+        },
+        {
+          id: 'f-d1',
+          color: 'blue',
+          value: '2',
+          light: { color: 'blue', value: '2' },
+          dark: { color: 'orange', value: '8' },
+        },
+        {
+          id: 'f-d2',
+          color: 'green',
+          value: '3',
+          light: { color: 'green', value: '3' },
+          dark: { color: 'teal', value: '9' },
+        },
+        {
+          id: 'f-d3',
+          color: 'yellow',
+          value: '4',
+          light: { color: 'yellow', value: '4' },
+          dark: { color: 'pink', value: '1' },
+        },
+        {
+          id: 'f-d4',
+          color: 'red',
+          value: '5',
+          light: { color: 'red', value: '5' },
+          dark: { color: 'orange', value: '2' },
+        },
+        {
+          id: 'f-d5',
+          color: 'blue',
+          value: '6',
+          light: { color: 'blue', value: '6' },
+          dark: { color: 'teal', value: '3' },
+        },
+        {
+          id: 'f-d6',
+          color: 'green',
+          value: '7',
+          light: { color: 'green', value: '7' },
+          dark: { color: 'teal', value: '5' },
+        },
+      ],
+      discardPile: [
+        {
+          id: 'f-top',
+          color: 'red',
+          value: '9',
+          light: { color: 'red', value: '9' },
+          dark: { color: 'pink', value: '6' },
+        },
+      ],
+    });
+
+    // Reject dark color on light side before flip
+    expect(
+      applyAction(
+        flipState,
+        'p1',
+        { type: 'play', cardId: 'f-flip', chosenColor: 'purple' },
+        rng
+      ).ok
+    ).toBe(true); // colored card ignores chosenColor; wild enforces side color
+
+    // Test Light side draw1 and wild2 before flipping
+    const lightDrawState = makeState({
+      rules: getDeckPresetRules('flip'),
+      hands: {
+        p1: [
+          { id: 'l-d1', color: 'red', value: 'draw1' },
+          { id: 'l-w2', color: null, value: 'wild2' },
+        ],
+        p2: [{ id: 'l-p2', color: 'blue', value: '3' }],
+        p3: [{ id: 'l-p3', color: 'green', value: '4' }],
+      },
+    });
+    const d1Res = applyAction(lightDrawState, 'p1', { type: 'play', cardId: 'l-d1' }, rng);
+    expect(d1Res.ok).toBe(true);
+    if (d1Res.ok) {
+      expect(d1Res.state.hands.p2).toHaveLength(2);
+      expect(d1Res.state.turn).toBe(2);
+    }
+    const w2Res = applyAction(
+      lightDrawState,
+      'p1',
+      { type: 'play', cardId: 'l-w2', chosenColor: 'green' },
+      rng
+    );
+    expect(w2Res.ok).toBe(true);
+    if (w2Res.ok) {
+      expect(w2Res.state.currentColor).toBe('green');
+      expect(w2Res.state.hands.p2).toHaveLength(3);
+      expect(w2Res.state.turn).toBe(2);
+    }
+
+    // Flip to Dark side
+    const flipped = applyAction(flipState, 'p1', { type: 'play', cardId: 'f-flip' }, rng);
+    expect(flipped.ok).toBe(true);
+    if (!flipped.ok) return;
+    expect(flipped.state.activeSide).toBe('dark');
+    expect(flipped.state.currentColor).toBe('purple');
+    expect(flipped.state.hands.p1[0]!.value).toBe('draw5');
+    expect(flipped.state.hands.p1[0]!.color).toBe('purple');
+    expect(flipped.state.turn).toBe(1);
+
+    // Light color rejected on dark side; p2 passes/plays back to p1 via p3
+    const p2Draw = applyAction(flipped.state, 'p2', { type: 'draw' }, rng);
+    expect(p2Draw.ok).toBe(true);
+    if (!p2Draw.ok) return;
+    expect(p2Draw.state.turn).toBe(2);
+
+    const p3State = structuredClone(p2Draw.state);
+    p3State.hands.p3 = [
+      {
+        id: 'f-wdc',
+        color: null,
+        value: 'wildDrawColor',
+        light: { color: 'red', value: '6' },
+        dark: { color: null, value: 'wildDrawColor' },
+      },
+      {
+        id: 'f-p3-extra',
+        color: 'teal',
+        value: '9',
+        light: { color: 'blue', value: '9' },
+        dark: { color: 'teal', value: '9' },
+      },
+    ];
+    // Light color 'red' rejected on dark side
+    expect(
+      applyAction(
+        p3State,
+        'p3',
+        { type: 'play', cardId: 'f-wdc', chosenColor: 'red' },
+        rng
+      ).ok
+    ).toBe(false);
+
+    // p3 plays wildDrawColor choosing 'pink' -> p1 draws until hitting pink, skipped -> p2 turn
+    const wdcRes = applyAction(
+      p3State,
+      'p3',
+      { type: 'play', cardId: 'f-wdc', chosenColor: 'pink' },
+      rng
+    );
+    expect(wdcRes.ok).toBe(true);
+    if (!wdcRes.ok) return;
+    expect(wdcRes.state.currentColor).toBe('pink');
+    // p1 drew until pink (at least 1 card ending with color pink) and was skipped -> turn is p2 (idx 1)
+    expect(wdcRes.state.turn).toBe(1);
+    expect(wdcRes.state.hands.p1.some((c) => c.color === 'pink')).toBe(true);
+
+    // Skip Everyone keeps turn on the player who played it
+    const skipAllState = makeState({
+      rules: getDeckPresetRules('flip'),
+      activeSide: 'dark',
+      currentColor: 'purple',
+      discardPile: [{ id: 'd-top', color: 'purple', value: '1' }],
+      hands: {
+        p1: [
+          { id: 'd-sa', color: 'purple', value: 'skipAll' },
+          { id: 'd-n', color: 'purple', value: '2' },
+        ],
+        p2: [{ id: 'd-2', color: 'teal', value: '3' }],
+        p3: [{ id: 'd-3', color: 'pink', value: '4' }],
+      },
+    });
+    const saRes = applyAction(skipAllState, 'p1', { type: 'play', cardId: 'd-sa' }, rng);
+    expect(saRes.ok).toBe(true);
+    if (saRes.ok) {
+      expect(saRes.state.turn).toBe(0);
+      expect(saRes.events.some((e) => e.type === 'skipAll')).toBe(true);
+    }
+  });
+
+  it('supports No Mercy: discardAll, escalating stacks, reverse+4, color roulette, and elimination', () => {
+    const rng = createRng(3);
+
+    // 1. Discard All drops all cards of matching color and keeps Discard All on top
+    const discardAllState = makeState({
+      rules: getDeckPresetRules('noMercy'),
+      hands: {
+        p1: [
+          { id: 'nm-da', color: 'red', value: 'discardAll' },
+          { id: 'nm-r3', color: 'red', value: '3' },
+          { id: 'nm-r8', color: 'red', value: '8' },
+          { id: 'nm-b1', color: 'blue', value: '1' },
+        ],
+        p2: [{ id: 'b-2', color: 'blue', value: '2' }],
+        p3: [{ id: 'g-3', color: 'green', value: '3' }],
+      },
+    });
+    const daRes = applyAction(discardAllState, 'p1', { type: 'play', cardId: 'nm-da' }, rng);
+    expect(daRes.ok).toBe(true);
+    if (!daRes.ok) return;
+    expect(daRes.state.hands.p1.map((c) => c.id)).toEqual(['nm-b1']);
+    expect(daRes.state.discardPile[daRes.state.discardPile.length - 1]!.id).toBe('nm-da');
+    expect(
+      daRes.events.some(
+        (e) =>
+          e.type === 'discardAll' &&
+          e.count === 3 &&
+          e.cardIds.join(',') === 'nm-r3,nm-r8,nm-da'
+      )
+    ).toBe(true);
+
+    // 2. Escalating stacking: +2 -> +4 -> +6 -> +10; lower stack rejected
+    const stackState = makeState({
+      rules: getDeckPresetRules('noMercy'),
+      hands: {
+        p1: [
+          { id: 'nm-w6', color: null, value: 'wild6' },
+          { id: 'nm-r1', color: 'red', value: '1' },
+        ],
+        p2: [
+          { id: 'nm-d2', color: 'blue', value: 'draw2' },
+          { id: 'nm-w10', color: null, value: 'wild10' },
+        ],
+        p3: [{ id: 'g-3', color: 'green', value: '3' }],
+      },
+    });
+    const s1 = applyAction(
+      stackState,
+      'p1',
+      { type: 'play', cardId: 'nm-w6', chosenColor: 'blue' },
+      rng
+    );
+    expect(s1.ok).toBe(true);
+    if (!s1.ok) return;
+    expect(s1.state.drawPenalty).toBe(6);
+    expect(s1.state.drawPenaltyMin).toBe(6);
+
+    // +2 cannot stack onto +6
+    expect(
+      canPlayNow(s1.state.hands.p2[0]!, {
+        top: s1.state.discardPile[s1.state.discardPile.length - 1]!,
+        currentColor: s1.state.currentColor,
+        drawPenalty: s1.state.drawPenalty,
+        drawPenaltyMin: s1.state.drawPenaltyMin,
+        pendingDrawCardIds: [],
+        deckId: 'noMercy',
+      })
+    ).toBe(false);
+    expect(applyAction(s1.state, 'p2', { type: 'play', cardId: 'nm-d2' }, rng).ok).toBe(false);
+
+    // +10 can stack onto +6
+    const s2 = applyAction(
+      s1.state,
+      'p2',
+      { type: 'play', cardId: 'nm-w10', chosenColor: 'red' },
+      rng
+    );
+    expect(s2.ok).toBe(true);
+    if (s2.ok) {
+      expect(s2.state.drawPenalty).toBe(16);
+      expect(s2.state.drawPenaltyMin).toBe(10);
+    }
+
+    // With strictStacking: false, +2 CAN stack onto +4 / +6
+    const nonStrictState = {
+      ...s1.state,
+      rules: { ...s1.state.rules, strictStacking: false },
+    };
+    expect(
+      canPlayNow(nonStrictState.hands.p2[0]!, {
+        top: nonStrictState.discardPile[nonStrictState.discardPile.length - 1]!,
+        currentColor: nonStrictState.currentColor,
+        drawPenalty: nonStrictState.drawPenalty,
+        drawPenaltyMin: nonStrictState.drawPenaltyMin,
+        strictStacking: false,
+        pendingDrawCardIds: [],
+        deckId: 'noMercy',
+      })
+    ).toBe(true);
+    const nonStrictRes = applyAction(nonStrictState, 'p2', { type: 'play', cardId: 'nm-d2' }, rng);
+    expect(nonStrictRes.ok).toBe(true);
+    if (nonStrictRes.ok) {
+      expect(nonStrictRes.state.drawPenalty).toBe(8);
+    }
+
+    // 3. Wild Reverse +4 flips direction first and stacks onto the next player in new direction
+    const rev4State = makeState({
+      rules: getDeckPresetRules('noMercy'),
+      hands: {
+        p1: [
+          { id: 'nm-wr4', color: null, value: 'wildReverse4' },
+          { id: 'nm-r1', color: 'red', value: '1' },
+        ],
+        p2: [{ id: 'b-2', color: 'blue', value: '2' }],
+        p3: [{ id: 'g-3', color: 'green', value: '3' }],
+      },
+    });
+    const rev4Res = applyAction(
+      rev4State,
+      'p1',
+      { type: 'play', cardId: 'nm-wr4', chosenColor: 'green' },
+      rng
+    );
+    expect(rev4Res.ok).toBe(true);
+    if (rev4Res.ok) {
+      expect(rev4Res.state.direction).toBe(-1);
+      expect(rev4Res.state.turn).toBe(2); // p3 receives the stack in reversed direction
+      expect(rev4Res.state.drawPenalty).toBe(4);
+    }
+
+    // 4. Color Roulette + Mercy Rule elimination & auto-win
+    const rouletteState = makeState({
+      rules: { ...getDeckPresetRules('noMercy'), mercyLimit: 10 },
+      hands: {
+        p1: [
+          { id: 'nm-cr', color: null, value: 'wildColorRoulette' },
+          { id: 'nm-r1', color: 'red', value: '1' },
+        ],
+        p2: Array.from({ length: 8 }, (_, i) => ({
+          id: `p2-${i}`,
+          color: 'yellow' as const,
+          value: '1' as const,
+        })),
+        p3: [{ id: 'g-3', color: 'green', value: '3' }],
+      },
+      drawPile: [
+        { id: 'd-stop', color: 'blue', value: '5' },
+        { id: 'd-miss2', color: 'red', value: '4' },
+        { id: 'd-miss1', color: 'green', value: '2' },
+      ],
+    });
+    const rStart = applyAction(rouletteState, 'p1', { type: 'play', cardId: 'nm-cr' }, rng);
+    expect(rStart.ok).toBe(true);
+    if (!rStart.ok) return;
+    expect(rStart.state.pendingRoulette).toEqual({ targetPlayerId: 'p2', playedBy: 'p1' });
+    expect(rStart.state.turn).toBe(1);
+
+    // Other actions blocked during roulette
+    expect(applyAction(rStart.state, 'p2', { type: 'draw' }, rng).ok).toBe(false);
+
+    // p2 picks blue -> draws 3 cards (8 + 3 = 11 >= 10) -> eliminated!
+    const rChoice = applyAction(
+      rStart.state,
+      'p2',
+      { type: 'chooseRouletteColor', color: 'blue' },
+      rng
+    );
+    expect(rChoice.ok).toBe(true);
+    if (!rChoice.ok) return;
+    expect(rChoice.state.eliminated).toEqual(['p2']);
+    expect(rChoice.state.hands.p2).toEqual([]);
+    expect(rChoice.state.turn).toBe(2); // p3's turn
+
+    // Eliminated player cannot act
+    expect(applyAction(rChoice.state, 'p2', { type: 'draw' }, rng).ok).toBe(false);
+
+    // Eliminate p3 -> p1 wins automatically!
+    const almostWin = structuredClone(rChoice.state);
+    almostWin.drawPenalty = 9;
+    almostWin.drawPile = Array.from({ length: 12 }, (_, i) => ({
+      id: `extra-${i}`,
+      color: 'red' as const,
+      value: '7' as const,
+    }));
+    const p3Penalty = applyAction(almostWin, 'p3', { type: 'draw' }, rng);
+    expect(p3Penalty.ok).toBe(true);
+    if (p3Penalty.ok) {
+      expect(p3Penalty.state.eliminated).toEqual(['p2', 'p3']);
+      expect(p3Penalty.state.phase).toBe('finished');
+      expect(p3Penalty.state.winner).toBe('p1');
+    }
+  });
+
+  it('supports UNO All Wild! & Chaos Remix special cards', () => {
+    const rng = createRng(9);
+    const awState = makeState({
+      rules: getDeckPresetRules('allWild'),
+      hands: {
+        p1: [
+          { id: 'aw-ds', color: null, value: 'wildDoubleSkip' },
+          { id: 'aw-td2', color: null, value: 'wildTargetDraw2' },
+          { id: 'aw-swap', color: null, value: 'wildSwap' },
+        ],
+        p2: [{ id: 'aw-p2', color: null, value: 'wild' }],
+        p3: [{ id: 'aw-p3', color: null, value: 'wild' }],
+      },
+      discardPile: [{ id: 'aw-top', color: null, value: 'wild' }],
+    });
+
+    // Double Skip in 3-player game skips p2 & p3 -> back to p1
+    const dsRes = applyAction(awState, 'p1', { type: 'play', cardId: 'aw-ds' }, rng);
+    expect(dsRes.ok).toBe(true);
+    if (!dsRes.ok) return;
+    expect(dsRes.state.turn).toBe(0);
+
+    // Wild Targeted +2 forces p3 to draw 2 without skipping p2
+    const tdRes = applyAction(
+      dsRes.state,
+      'p1',
+      { type: 'play', cardId: 'aw-td2', targetPlayerId: 'p3' },
+      rng
+    );
+    expect(tdRes.ok).toBe(true);
+    if (!tdRes.ok) return;
+    expect(tdRes.state.hands.p3).toHaveLength(3);
+    expect(tdRes.state.turn).toBe(1);
+
+    // Chaos Remix wildSwap requires both chosenColor and target
+    const chaosState = makeState({
+      rules: getDeckPresetRules('chaos'),
+      hands: {
+        p1: [
+          { id: 'ch-ws', color: null, value: 'wildSwap' },
+          { id: 'ch-r1', color: 'red', value: '1' },
+        ],
+        p2: [{ id: 'ch-b2', color: 'blue', value: '2' }],
+        p3: [{ id: 'ch-g3', color: 'green', value: '3' }],
+      },
+    });
+    expect(
+      applyAction(chaosState, 'p1', { type: 'play', cardId: 'ch-ws', targetPlayerId: 'p3' }, rng).ok
+    ).toBe(false);
+    const chOk = applyAction(
+      chaosState,
+      'p1',
+      { type: 'play', cardId: 'ch-ws', chosenColor: 'green', targetPlayerId: 'p3' },
+      rng
+    );
+    expect(chOk.ok).toBe(true);
+    if (chOk.ok) {
+      expect(chOk.state.currentColor).toBe('green');
+      expect(chOk.state.hands.p1.map((c) => c.id)).toEqual(['ch-g3']);
+      expect(chOk.state.hands.p3.map((c) => c.id)).toEqual(['ch-r1']);
     }
   });
 });

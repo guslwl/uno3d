@@ -6,7 +6,11 @@ import { canPlayNow } from '../game/rules';
 import { useGameStore } from '../state/store';
 import type { Theme } from '../themes/types';
 import { Card3D } from './Card3D';
-import { DRAW_FLIGHT_DURATION, computeSequentialDrawDelay } from './animMath';
+import {
+  DRAW_FLIGHT_DURATION,
+  computeAdaptiveDrawDelay,
+  getCardFlightProfile,
+} from './animMath';
 import { consumeCardOrigin } from './cardOriginRegistry';
 import {
   DRAW_PILE_POS,
@@ -17,15 +21,26 @@ import {
 
 interface PilesProps {
   theme: Theme;
+  flipTrigger?: number;
 }
 
-export function Piles({ theme }: PilesProps) {
+interface DiscardFlightMeta {
+  from: CardTransform;
+  delay: number;
+  duration: number;
+  arc: number;
+  landPop: number;
+  spinZ: number;
+  slam: boolean;
+}
+
+export function Piles({ theme, flipTrigger = 0 }: PilesProps) {
   const view = useGameStore((s) => s.view);
   const myId = useGameStore((s) => s.myId);
   const pendingEvents = useGameStore((s) => s.pendingEvents);
   const sendAction = useGameStore((s) => s.sendAction);
 
-  const spawnMapRef = useRef<Map<string, CardTransform>>(new Map());
+  const spawnMapRef = useRef<Map<string, DiscardFlightMeta>>(new Map());
   const deckGroupRef = useRef<THREE.Group>(null);
   const lastSeqRef = useRef(0);
   const clockRef = useRef(0);
@@ -52,13 +67,36 @@ export function Piles({ theme }: PilesProps) {
         const cardId = item.event.card.id;
         if (!spawnMapRef.current.has(cardId)) {
           const exactHandOrigin = consumeCardOrigin(cardId);
-          if (exactHandOrigin) {
-            spawnMapRef.current.set(cardId, exactHandOrigin);
-          } else {
-            const rel = relativeSeatMap.get(item.event.playerId) ?? 0;
-            spawnMapRef.current.set(cardId, seatCardSpawn(rel, total));
-          }
+          const rel = relativeSeatMap.get(item.event.playerId) ?? 0;
+          const profile = getCardFlightProfile(item.event.card.value);
+          spawnMapRef.current.set(cardId, {
+            from: exactHandOrigin ?? seatCardSpawn(rel, total),
+            delay: 0,
+            duration: profile.duration,
+            arc: profile.arc,
+            landPop: profile.landPop,
+            spinZ: profile.spinZ,
+            slam: profile.slam,
+          });
         }
+      } else if (item.event.type === 'discardAll') {
+        const { cardIds, playerId } = item.event;
+        const rel = relativeSeatMap.get(playerId) ?? 0;
+        cardIds.forEach((cid, idx) => {
+          const isLast = idx === cardIds.length - 1;
+          const existing = spawnMapRef.current.get(cid);
+          const origin =
+            consumeCardOrigin(cid) ?? existing?.from ?? seatCardSpawn(rel, total);
+          spawnMapRef.current.set(cid, {
+            from: origin,
+            delay: idx * 0.065,
+            duration: isLast ? 0.44 : 0.34,
+            arc: isLast ? 1.25 : 0.92,
+            landPop: isLast ? 0.22 : 0.12,
+            spinZ: 0,
+            slam: isLast,
+          });
+        });
       }
     }
   }, [pendingEvents, relativeSeatMap, view]);
@@ -72,7 +110,7 @@ export function Piles({ theme }: PilesProps) {
         const bounces = Math.min(item.event.count, 20);
         const now = clockRef.current;
         for (let i = 0; i < bounces; i++) {
-          drawBouncesRef.current.push(now + computeSequentialDrawDelay(i, DRAW_FLIGHT_DURATION));
+          drawBouncesRef.current.push(now + computeAdaptiveDrawDelay(i, bounces));
         }
       } else if (item.event.type === 'reshuffle') {
         shuffleTimerRef.current = 0.5;
@@ -80,10 +118,15 @@ export function Piles({ theme }: PilesProps) {
     }
   }, [pendingEvents]);
 
-  const isMyTurn = Boolean(view && myId && view.phase === 'playing' && view.turnPlayerId === myId);
+  const mePlayer = view && myId ? view.players.find((p) => p.id === myId) : undefined;
+  const isEliminated = Boolean(mePlayer?.eliminated);
+  const isMyTurn = Boolean(
+    view && myId && !isEliminated && view.phase === 'playing' && view.turnPlayerId === myId
+  );
   const canClickDraw = Boolean(
     view &&
       isMyTurn &&
+      view.pendingRoulette === null &&
       view.pendingDrawCardIds.length === 0 &&
       (view.drawCount > 0 || view.drawPenalty > 0)
   );
@@ -96,6 +139,10 @@ export function Piles({ theme }: PilesProps) {
           currentColor: view.currentColor,
           drawPenalty: view.drawPenalty,
           pendingDrawCardIds: view.pendingDrawCardIds,
+          deckId: view.rules.deckId,
+          drawPenaltyMin: view.drawPenaltyMin,
+          strictStacking: view.rules.strictStacking,
+          pendingRoulette: view.pendingRoulette,
         })
       )
   );
@@ -143,10 +190,13 @@ export function Piles({ theme }: PilesProps) {
 
   if (!view || !myId) return null;
 
-  const mePlayer = view.players.find((p) => p.id === myId);
   const canCallUno =
-    view.phase === 'playing' && view.me.hand.length <= 2 && !mePlayer?.unoCalled;
-  const canPass = isMyTurn && view.pendingDrawCardIds.length > 0;
+    view.phase === 'playing' &&
+    !isEliminated &&
+    view.me.hand.length > 0 &&
+    view.me.hand.length <= 2 &&
+    !mePlayer?.unoCalled;
+  const canPass = isMyTurn && view.pendingDrawCardIds.length > 0 && view.pendingRoulette === null;
   const drawStackCount = Math.min(5, Math.max(1, Math.ceil(view.drawCount / 16)));
 
   const handleDrawClick = () => {
@@ -171,6 +221,10 @@ export function Piles({ theme }: PilesProps) {
                   rotation: [-Math.PI / 2, 0, 0.05],
                 }}
                 theme={theme}
+                side={view.activeSide}
+                deckId={view.rules.deckId}
+                flipTrigger={flipTrigger}
+                flipDelay={0.1 + i * 0.02}
                 hoverable={isTop && canClickDraw}
                 hoverStyle={isTop && canClickDraw ? 'subtle' : 'none'}
                 highlight={isTop && canClickDraw}
@@ -187,6 +241,10 @@ export function Piles({ theme }: PilesProps) {
               rotation: [-Math.PI / 2, 0, 0.05],
             }}
             theme={theme}
+            side={view.activeSide}
+            deckId={view.rules.deckId}
+            flipTrigger={flipTrigger}
+            flipDelay={0.1}
             hoverable
             hoverStyle="subtle"
             highlight
@@ -196,18 +254,28 @@ export function Piles({ theme }: PilesProps) {
       </group>
 
       {/* Discard pile */}
-      {view.discardTop.map((card, i) => (
-        <Card3D
-          key={card.id}
-          card={card}
-          target={discardCardTransform(card.id, i)}
-          spawnFrom={spawnMapRef.current.get(card.id)}
-          flightDuration={0.36}
-          flightArc={0.78}
-          landPop={0.1}
-          theme={theme}
-        />
-      ))}
+      {view.discardTop.map((card, i) => {
+        const meta = spawnMapRef.current.get(card.id);
+        return (
+          <Card3D
+            key={card.id}
+            card={card}
+            target={discardCardTransform(card.id, i)}
+            spawnFrom={meta?.from}
+            spawnDelay={meta?.delay ?? 0}
+            flightDuration={meta?.duration ?? DRAW_FLIGHT_DURATION}
+            flightArc={meta?.arc ?? 0.78}
+            landPop={meta?.landPop ?? 0.1}
+            flightSpinZ={meta?.spinZ ?? 0}
+            flightSlam={meta?.slam ?? false}
+            theme={theme}
+            side={view.activeSide}
+            deckId={view.rules.deckId}
+            flipTrigger={flipTrigger}
+            flipDelay={0.04 + i * 0.015}
+          />
+        );
+      })}
 
       {/* Stylized UNO call button beside the deck (visible only when needed) */}
       {canCallUno && (

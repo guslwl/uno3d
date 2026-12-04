@@ -1,50 +1,71 @@
-import type { Color } from '../game/types';
+import { COLOR_META, colorsForSide } from '../game/colors';
 import { useGameStore } from '../state/store';
 
-const COLOR_OPTIONS: { id: Color; label: string; hex: string }[] = [
-  { id: 'red', label: 'Red', hex: '#e63946' },
-  { id: 'yellow', label: 'Yellow', hex: '#f4b400' },
-  { id: 'green', label: 'Green', hex: '#2a9d8f' },
-  { id: 'blue', label: 'Blue', hex: '#277da1' },
-];
-
 export function ColorPicker() {
-  const pendingWildCardId = useGameStore((s) => s.pendingWildCardId);
-  const openWildPicker = useGameStore((s) => s.openWildPicker);
+  const pendingPlay = useGameStore((s) => s.pendingPlay);
+  const view = useGameStore((s) => s.view);
+  const myId = useGameStore((s) => s.myId);
+  const resolvePendingColor = useGameStore((s) => s.resolvePendingColor);
+  const cancelPendingPlay = useGameStore((s) => s.cancelPendingPlay);
   const sendAction = useGameStore((s) => s.sendAction);
 
-  if (!pendingWildCardId) return null;
+  const isRoulette = Boolean(
+    view && myId && view.pendingRoulette && view.pendingRoulette.targetPlayerId === myId
+  );
+  const isNormalWild = Boolean(pendingPlay && pendingPlay.needsColor && !pendingPlay.chosenColor);
+
+  if (!isRoulette && !isNormalWild) return null;
+
+  const side = view?.activeSide ?? 'light';
+  const colors = colorsForSide(side);
 
   return (
-    <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="Choose wild color">
+    <div
+      className="modal-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label={isRoulette ? 'Color Roulette' : 'Choose wild color'}
+    >
       <div className="card-panel modal-panel">
-        <h2 className="modal-title">Pick a Color</h2>
+        <h2 className="modal-title">
+          {isRoulette ? 'Color Roulette! Pick a Color' : 'Pick a Color'}
+        </h2>
+        {isRoulette && (
+          <p className="subtitle">
+            You&apos;ll draw cards until you hit this color
+          </p>
+        )}
         <div className="color-grid">
-          {COLOR_OPTIONS.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              className="color-choice-btn"
-              style={{ backgroundColor: c.hex }}
-              onClick={() =>
-                sendAction({
-                  type: 'play',
-                  cardId: pendingWildCardId,
-                  chosenColor: c.id,
-                })
-              }
-            >
-              {c.label}
-            </button>
-          ))}
+          {colors.map((c) => {
+            const meta = COLOR_META[c];
+            return (
+              <button
+                key={c}
+                type="button"
+                className="color-choice-btn"
+                style={{ backgroundColor: meta.hex }}
+                onClick={() => {
+                  if (isRoulette) {
+                    sendAction({ type: 'chooseRouletteColor', color: c });
+                  } else {
+                    resolvePendingColor(c);
+                  }
+                }}
+              >
+                {meta.label}
+              </button>
+            );
+          })}
         </div>
-        <button
-          type="button"
-          className="btn btn-ghost"
-          onClick={() => openWildPicker(null)}
-        >
-          Cancel
-        </button>
+        {!isRoulette && (
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={cancelPendingPlay}
+          >
+            Cancel
+          </button>
+        )}
       </div>
     </div>
   );
