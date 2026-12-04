@@ -31,6 +31,8 @@ export function useGameAudio(): void {
   const turnPlayerId = useGameStore((s) => s.view?.turnPlayerId ?? null);
   const pendingEvents = useGameStore((s) => s.pendingEvents);
   const error = useGameStore((s) => s.error);
+  const musicVolume = useGameStore((s) => s.settings.musicVolume);
+  const muted = useGameStore((s) => s.settings.muted);
 
   const lastSeqRef = useRef(0);
   const prevTurnRef = useRef<string | null>(null);
@@ -60,12 +62,12 @@ export function useGameAudio(): void {
   }, []);
 
   useEffect(() => {
-    if (screen === 'lobby' || screen === 'game') {
+    if ((screen === 'lobby' || screen === 'game') && musicVolume > 0 && !muted) {
       startMusic();
     } else {
       stopMusic();
     }
-  }, [screen]);
+  }, [screen, musicVolume, muted]);
 
   // Initial deal riffle when entering a match
   useEffect(() => {

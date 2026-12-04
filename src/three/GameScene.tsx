@@ -1,6 +1,7 @@
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { COLOR_META } from '../game/colors';
 import { useGameStore } from '../state/store';
 import { getTheme } from '../themes';
 import { Hand } from './Hand';
@@ -67,6 +68,7 @@ export function GameScene() {
   const view = useGameStore((s) => s.view);
   const pendingEvents = useGameStore((s) => s.pendingEvents);
   const themeId = useGameStore((s) => s.settings.themeId);
+  const darkMode = useGameStore((s) => s.settings.darkMode);
 
   const [flipTrigger, setFlipTrigger] = useState(0);
   const lastFlipSeqRef = useRef(0);
@@ -87,18 +89,29 @@ export function GameScene() {
 
   const theme = getTheme(themeId);
   const { Environment, Table } = theme;
-  const darkSide = screen === 'game' && view?.activeSide === 'dark';
+  const flipDarkSide = screen === 'game' && view?.activeSide === 'dark';
+  const activeColorHex =
+    screen === 'game' && view
+      ? view.rules.deckId === 'allWild'
+        ? '#ffd166'
+        : COLOR_META[view.currentColor].hex
+      : undefined;
 
   return (
     <div className="scene-layer">
       <Canvas
         shadows
         dpr={[1, 2]}
+        gl={{ antialias: true, toneMappingExposure: 1.12 }}
         camera={{ position: [0, 6.5, 7], fov: 45, near: 0.1, far: 100 }}
       >
         <ResponsiveCamera />
-        <Environment darkSide={darkSide} />
-        <Table darkSide={darkSide} />
+        <Environment darkMode={darkMode} flipDarkSide={flipDarkSide} />
+        <Table
+          darkMode={darkMode}
+          flipDarkSide={flipDarkSide}
+          activeColorHex={activeColorHex}
+        />
 
         {screen === 'game' && view && (
           <>

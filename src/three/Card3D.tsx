@@ -38,6 +38,56 @@ interface Card3DProps {
 }
 
 const sharedPlaneGeo = new THREE.PlaneGeometry(CARD_WIDTH, CARD_HEIGHT);
+const haloPlaneGeo = new THREE.PlaneGeometry(CARD_WIDTH + 0.085, CARD_HEIGHT + 0.085);
+
+let cachedHaloTex: THREE.CanvasTexture | null = null;
+
+function getCardHaloTexture(): THREE.CanvasTexture {
+  if (cachedHaloTex) return cachedHaloTex;
+  const w = 128;
+  const h = 176;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  const drawRounded = (pad: number, r: number) => {
+    ctx.beginPath();
+    ctx.moveTo(pad + r, pad);
+    ctx.lineTo(w - pad - r, pad);
+    ctx.quadraticCurveTo(w - pad, pad, w - pad, pad + r);
+    ctx.lineTo(w - pad, h - pad - r);
+    ctx.quadraticCurveTo(w - pad, h - pad, w - pad - r, h - pad);
+    ctx.lineTo(pad + r, h - pad);
+    ctx.quadraticCurveTo(pad, h - pad, pad, h - pad - r);
+    ctx.lineTo(pad, pad + r);
+    ctx.quadraticCurveTo(pad, pad, pad + r, pad);
+    ctx.closePath();
+  };
+
+  ctx.clearRect(0, 0, w, h);
+  ctx.shadowColor = '#ffffff';
+  ctx.shadowBlur = 10;
+  ctx.lineWidth = 7;
+  ctx.strokeStyle = '#ffffff';
+  drawRounded(8, 15);
+  ctx.stroke();
+
+  // Knock out the center so only the crisp outer halo ring shows behind the card
+  ctx.save();
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = '#000000';
+  drawRounded(11, 13);
+  ctx.fill();
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  cachedHaloTex = tex;
+  return tex;
+}
 
 export function Card3D({
   card,
@@ -74,6 +124,7 @@ export function Card3D({
     [card, theme, deckId, side]
   );
   const backTex = useMemo(() => getCardBackTexture(theme, deckId, side), [theme, deckId, side]);
+  const haloTex = useMemo(() => getCardHaloTexture(), []);
 
   const flipAnimRef = useRef({
     active: false,
@@ -293,9 +344,7 @@ export function Card3D({
     onHoverChangeRef.current?.(false);
   };
 
-  const tintColor = dimmed ? '#9ca3af' : '#ffffff';
-  const emissiveColor = highlight ? '#ffd166' : '#000000';
-  const emissiveIntensity = highlight ? (hovered ? 0.42 : 0.22) : 0;
+  const tintColor = dimmed ? '#7c8494' : '#ffffff';
 
   return (
     <group
@@ -304,6 +353,18 @@ export function Card3D({
       onPointerOver={handlePointerOver}
       onPointerOut={handlePointerOut}
     >
+      {/* Crisp behind-card halo for playable cards & draw pile without washing out artwork */}
+      {highlight && (
+        <mesh geometry={haloPlaneGeo} position={[0, 0, -0.005]}>
+          <meshBasicMaterial
+            map={haloTex}
+            color={hovered ? '#ffe066' : '#ffd166'}
+            transparent
+            opacity={hovered ? 0.92 : 0.6}
+            depthWrite={false}
+          />
+        </mesh>
+      )}
       {/* Front face */}
       <mesh geometry={sharedPlaneGeo} position={[0, 0, 0.002]} castShadow>
         <meshStandardMaterial
@@ -313,8 +374,8 @@ export function Card3D({
           roughness={0.45}
           metalness={0.04}
           color={tintColor}
-          emissive={emissiveColor}
-          emissiveIntensity={emissiveIntensity}
+          emissive="#000000"
+          emissiveIntensity={0}
         />
       </mesh>
       {/* Back face */}

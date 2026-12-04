@@ -13,7 +13,7 @@ interface AudioEngine {
 
 let engine: AudioEngine | null = null;
 let currentSettings: AudioSettings = {
-  musicVolume: 0.35,
+  musicVolume: 0,
   sfxVolume: 0.65,
   muted: false,
 };

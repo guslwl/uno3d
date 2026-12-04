@@ -1,4 +1,5 @@
 import { useGameStore } from '../state/store';
+import { getAvatarStyle } from './avatars';
 
 export function SwapPicker() {
   const pendingPlay = useGameStore((s) => s.pendingPlay);
@@ -33,19 +34,30 @@ export function SwapPicker() {
           {isDrawTarget ? 'Choose Target (+2)' : 'Swap Hands With'}
         </h2>
         <div className="swap-list">
-          {opponents.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              className="swap-choice-btn"
-              onClick={() => resolvePendingTarget(p.id)}
-            >
-              <span>{p.name}</span>
-              <span className="swap-count">
-                {p.cardCount} card{p.cardCount === 1 ? '' : 's'}
-              </span>
-            </button>
-          ))}
+          {opponents.map((p) => {
+            const avatar = getAvatarStyle(p.name, p.id);
+            return (
+              <button
+                key={p.id}
+                type="button"
+                className="swap-choice-btn"
+                onClick={() => resolvePendingTarget(p.id)}
+              >
+                <span className="swap-choice-player">
+                  <span
+                    className="avatar-badge avatar-badge-sm"
+                    style={{ background: avatar.bg, borderColor: avatar.ring }}
+                  >
+                    {avatar.initials}
+                  </span>
+                  <span>{p.name}</span>
+                </span>
+                <span className="swap-count">
+                  {p.cardCount} card{p.cardCount === 1 ? '' : 's'}
+                </span>
+              </button>
+            );
+          })}
         </div>
         <button
           type="button"

@@ -21,6 +21,7 @@ export interface Settings {
   musicVolume: number;
   sfxVolume: number;
   muted: boolean;
+  darkMode: boolean;
   themeId: string;
 }
 
@@ -52,9 +53,10 @@ function loadSettings(): Settings {
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<Settings>;
       return {
-        musicVolume: typeof parsed.musicVolume === 'number' ? parsed.musicVolume : 0.35,
+        musicVolume: typeof parsed.musicVolume === 'number' ? parsed.musicVolume : 0,
         sfxVolume: typeof parsed.sfxVolume === 'number' ? parsed.sfxVolume : 0.65,
         muted: Boolean(parsed.muted),
+        darkMode: parsed.darkMode === undefined ? true : Boolean(parsed.darkMode),
         themeId: typeof parsed.themeId === 'string' ? parsed.themeId : DEFAULT_THEME_ID,
       };
     }
@@ -62,11 +64,18 @@ function loadSettings(): Settings {
     // Ignore invalid stored settings.
   }
   return {
-    musicVolume: 0.35,
+    musicVolume: 0,
     sfxVolume: 0.65,
     muted: false,
+    darkMode: true,
     themeId: DEFAULT_THEME_ID,
   };
+}
+
+function applyThemeMode(darkMode: boolean) {
+  if (typeof document !== 'undefined') {
+    document.documentElement.dataset.theme = darkMode ? 'dark' : 'light';
+  }
 }
 
 function persistSettings(settings: Settings) {
@@ -207,6 +216,7 @@ function teardownTransport() {
 
 const initialSettings = loadSettings();
 setAudioSettings(initialSettings);
+applyThemeMode(initialSettings.darkMode);
 
 interface GameStore {
   screen: Screen;
@@ -553,7 +563,11 @@ export const useGameStore = create<GameStore>((set, get) => {
     updateSettings(partial) {
       const next = { ...get().settings, ...partial };
       persistSettings(next);
+      if (partial.musicVolume && partial.musicVolume > 0) {
+        unlockAudio();
+      }
       setAudioSettings(next);
+      applyThemeMode(next.darkMode);
       set({ settings: next });
     },
   };

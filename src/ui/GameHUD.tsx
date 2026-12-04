@@ -3,6 +3,7 @@ import { COLOR_META } from '../game/colors';
 import { getDeckDefinition } from '../game/deck';
 import { describeRules } from '../game/gameRules';
 import { useGameStore } from '../state/store';
+import { getAvatarStyle } from './avatars';
 import { ColorPicker } from './ColorPicker';
 import { SwapPicker } from './SwapPicker';
 import { WinnerOverlay } from './WinnerOverlay';
@@ -29,6 +30,8 @@ export function GameHUD({ onOpenSettings }: GameHUDProps) {
   const error = useGameStore((s) => s.error);
   const eventLog = useGameStore((s) => s.eventLog);
   const pendingEvents = useGameStore((s) => s.pendingEvents);
+  const darkMode = useGameStore((s) => s.settings.darkMode);
+  const updateSettings = useGameStore((s) => s.updateSettings);
   const sendAction = useGameStore((s) => s.sendAction);
   const leaveLobby = useGameStore((s) => s.leaveLobby);
   const clearError = useGameStore((s) => s.clearError);
@@ -182,10 +185,15 @@ export function GameHUD({ onOpenSettings }: GameHUDProps) {
       : deckDef.shortName;
   const mercyLimit = view.rules.mercyLimit;
   const mercyDanger = mercyLimit > 0 && view.me.hand.length >= mercyLimit - 5;
+  const mercyPct =
+    mercyLimit > 0 ? Math.min(100, Math.round((view.me.hand.length / mercyLimit) * 100)) : 0;
   const rouletteOther =
     view.pendingRoulette && view.pendingRoulette.targetPlayerId !== myId
       ? view.players.find((p) => p.id === view.pendingRoulette!.targetPlayerId)
       : null;
+
+  const myName = mePlayer?.name ?? 'You';
+  const myAvatar = getAvatarStyle(myName, myId);
 
   return (
     <div className="hud-root">
@@ -201,6 +209,7 @@ export function GameHUD({ onOpenSettings }: GameHUDProps) {
           aria-hidden="true"
         />
       )}
+
       {/* Top bar */}
       <div className="hud-top">
         <div className="hud-top-left">
@@ -242,20 +251,34 @@ export function GameHUD({ onOpenSettings }: GameHUDProps) {
             >
               {deckLabel}
             </span>
-            {mercyLimit > 0 && !amEliminated && (
-              <span className={`hud-rule-chip mercy-pill ${mercyDanger ? 'mercy-pill-danger' : ''}`}>
-                Hand {view.me.hand.length}/{mercyLimit}
-              </span>
-            )}
             {ruleChips.map((chip) => (
               <span key={chip} className="hud-rule-chip">
                 {chip}
               </span>
             ))}
           </div>
+
+          {eventLog.length > 0 && (
+            <div className="event-log" aria-live="polite">
+              {eventLog.slice(-4).map((entry) => (
+                <div key={entry.id} className="event-log-item">
+                  {entry.text}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="hud-top-right">
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => updateSettings({ darkMode: !darkMode })}
+            aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+            title={darkMode ? 'Light Mode' : 'Dark Mode'}
+          >
+            {darkMode ? '☀' : '🌙'}
+          </button>
           <button
             type="button"
             className="icon-btn"
@@ -318,20 +341,46 @@ export function GameHUD({ onOpenSettings }: GameHUDProps) {
         </div>
       )}
 
-      {/* Event log */}
-      {eventLog.length > 0 && (
-        <div className="event-log" aria-live="polite">
-          {eventLog.map((entry) => (
-            <div key={entry.id} className="event-log-item">
-              {entry.text}
+      {/* Bottom bar: Local Player Console Plate + Catch UNO */}
+      <div className="hud-bottom-row">
+        <div
+          className={`player-hud-plate ${isMyTurn ? 'player-hud-plate-turn' : ''} ${
+            amEliminated ? 'player-hud-plate-out' : ''
+          }`}
+        >
+          <span
+            className="avatar-badge"
+            style={{ background: myAvatar.bg, borderColor: isMyTurn ? '#ffd166' : myAvatar.ring }}
+          >
+            {myAvatar.initials}
+          </span>
+          <div className="player-hud-info">
+            <div className="player-hud-name-row">
+              <span className="player-hud-name">{myName}</span>
+              {mePlayer?.unoCalled && !amEliminated && view.me.hand.length <= 2 && (
+                <span className="seat-tag-uno">UNO!</span>
+              )}
+              {amEliminated && <span className="seat-tag-out">OUT</span>}
             </div>
-          ))}
+            <div className="player-hud-sub">
+              <span>
+                {mercyLimit > 0
+                  ? `${view.me.hand.length} / ${mercyLimit} cards`
+                  : `${view.me.hand.length} card${view.me.hand.length === 1 ? '' : 's'}`}
+              </span>
+            </div>
+            {mercyLimit > 0 && !amEliminated && (
+              <div className="mercy-bar" aria-label="Mercy card limit progress">
+                <div
+                  className={`mercy-bar-fill ${mercyDanger ? 'mercy-bar-danger' : ''}`}
+                  style={{ width: `${mercyPct}%` }}
+                />
+              </div>
+            )}
+          </div>
         </div>
-      )}
 
-      {/* Bottom action bar (shown only when Catch is available) */}
-      {vulnerablePlayer && (
-        <div className="hud-bottom">
+        {vulnerablePlayer && (
           <button
             type="button"
             className="btn btn-catch"
@@ -339,8 +388,8 @@ export function GameHUD({ onOpenSettings }: GameHUDProps) {
           >
             Catch {vulnerablePlayer.name}! (+2)
           </button>
-        </div>
-      )}
+        )}
+      </div>
 
       <ColorPicker />
       <SwapPicker />

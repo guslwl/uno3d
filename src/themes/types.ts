@@ -1,7 +1,9 @@
 import type { FC } from 'react';
 
 export interface ThemeSceneProps {
-  darkSide?: boolean;
+  darkMode?: boolean;
+  flipDarkSide?: boolean;
+  activeColorHex?: string;
 }
 
 export interface Theme {

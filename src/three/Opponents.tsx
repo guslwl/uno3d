@@ -2,6 +2,7 @@ import { Html } from '@react-three/drei';
 import { useEffect, useMemo, useRef } from 'react';
 import { useGameStore } from '../state/store';
 import type { Theme } from '../themes/types';
+import { getAvatarStyle } from '../ui/avatars';
 import { Card3D } from './Card3D';
 import {
   DRAW_FLIGHT_DURATION,
@@ -93,9 +94,11 @@ export function Opponents({ theme, flipTrigger = 0 }: OpponentsProps) {
         const relIndex = offset + 1;
         const transforms = opponentHandLayout(relIndex, total, player.cardCount);
         const [lx, , lz] = seatPosition(relIndex, total, 2.75, 2.35);
-        const isTurn = view.phase === 'playing' && view.turnPlayerId === player.id && !player.eliminated;
+        const isTurn =
+          view.phase === 'playing' && view.turnPlayerId === player.id && !player.eliminated;
         const inMercyDanger =
           !player.eliminated && mercyLimit > 0 && player.cardCount >= mercyLimit - 5;
+        const avatar = getAvatarStyle(player.name, player.id);
 
         return (
           <group key={player.id}>
@@ -126,22 +129,28 @@ export function Opponents({ theme, flipTrigger = 0 }: OpponentsProps) {
                 );
               })}
 
-            <Html position={[lx, 1.18, lz]} center distanceFactor={9}>
+            <Html position={[lx, 1.2, lz]} center distanceFactor={9}>
               <div
                 className={`seat-tag ${isTurn ? 'seat-tag-turn' : ''} ${
                   player.eliminated ? 'seat-tag-eliminated' : ''
                 } ${inMercyDanger ? 'seat-tag-danger' : ''}`}
               >
-                <span>{player.name}</span>
+                <span
+                  className="avatar-badge avatar-badge-sm"
+                  style={{ background: avatar.bg, borderColor: isTurn ? '#ffd166' : avatar.ring }}
+                >
+                  {avatar.initials}
+                </span>
+                <span className="seat-tag-name">{player.name}</span>
                 {player.eliminated ? (
                   <span className="seat-tag-out">OUT</span>
                 ) : (
-                  <span>
-                    ({mercyLimit > 0 ? `${player.cardCount}/${mercyLimit}` : player.cardCount})
+                  <span className="seat-tag-count">
+                    {mercyLimit > 0 ? `${player.cardCount}/${mercyLimit}` : player.cardCount}
                   </span>
                 )}
                 {!player.eliminated && player.unoCalled && player.cardCount <= 2 && (
-                  <span className="seat-tag-uno">UNO</span>
+                  <span className="seat-tag-uno">UNO!</span>
                 )}
                 {player.connected === false && (
                   <span className="seat-tag-dc" title="Disconnected">
