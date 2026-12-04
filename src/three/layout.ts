@@ -47,7 +47,7 @@ export function seatCardSpawn(relIndex: number, totalPlayers: number): CardTrans
   const [x, , z] = seatPosition(relIndex, totalPlayers, 2.35, 1.95);
   const a = seatAngle(relIndex, totalPlayers);
   return {
-    position: [x, 0.45, z],
+    position: [x, 0.58, z],
     rotation: [-Math.PI / 2, 0, -a + Math.PI / 2],
   };
 }
@@ -103,7 +103,7 @@ export function opponentHandLayout(
     const offset = i - mid;
     const x = cx + tx * offset * step;
     const z = cz + tz * offset * step;
-    const y = 0.34 + i * 0.003;
+    const y = 0.58 + i * 0.003;
     const yaw = -angle + Math.PI / 2;
     transforms.push({
       position: [x, y, z],

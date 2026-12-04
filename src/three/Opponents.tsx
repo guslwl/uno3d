@@ -111,7 +111,7 @@ export function Opponents({ theme }: OpponentsProps) {
               );
             })}
 
-            <Html position={[lx, 0.92, lz]} center distanceFactor={9}>
+            <Html position={[lx, 1.18, lz]} center distanceFactor={9}>
               <div className={`seat-tag ${isTurn ? 'seat-tag-turn' : ''}`}>
                 <span>{player.name}</span>
                 <span>({player.cardCount})</span>
