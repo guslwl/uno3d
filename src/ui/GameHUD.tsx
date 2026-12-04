@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import { describeRules } from '../game/gameRules';
 import type { Color } from '../game/types';
 import { useGameStore } from '../state/store';
@@ -16,14 +17,72 @@ const COLOR_HEX: Record<Color, string> = {
   blue: '#277da1',
 };
 
+interface CalloutState {
+  id: number;
+  text: string;
+  tone: 'info' | 'warn' | 'uno';
+}
+
 export function GameHUD({ onOpenSettings }: GameHUDProps) {
   const view = useGameStore((s) => s.view);
   const myId = useGameStore((s) => s.myId);
   const error = useGameStore((s) => s.error);
   const eventLog = useGameStore((s) => s.eventLog);
+  const pendingEvents = useGameStore((s) => s.pendingEvents);
   const sendAction = useGameStore((s) => s.sendAction);
   const leaveLobby = useGameStore((s) => s.leaveLobby);
   const clearError = useGameStore((s) => s.clearError);
+
+  const [callout, setCallout] = useState<CalloutState | null>(null);
+  const lastSeqRef = useRef(0);
+
+  useEffect(() => {
+    if (!view) return;
+    let nextCallout: CalloutState | null = null;
+    const nameOf = (id: string) => view.players.find((p) => p.id === id)?.name ?? 'Player';
+
+    for (const item of pendingEvents) {
+      if (item.seq <= lastSeqRef.current) continue;
+      lastSeqRef.current = item.seq;
+
+      const ev = item.event;
+      if (ev.type === 'uno') {
+        nextCallout = { id: item.seq, text: `${nameOf(ev.playerId)}: UNO!`, tone: 'uno' };
+      } else if (ev.type === 'caught') {
+        nextCallout = {
+          id: item.seq,
+          text: `CAUGHT ${nameOf(ev.playerId)}! +2`,
+          tone: 'warn',
+        };
+      } else if (ev.type === 'stack') {
+        nextCallout = { id: item.seq, text: `STACK +${ev.total}!`, tone: 'warn' };
+      } else if (ev.type === 'swap') {
+        nextCallout = {
+          id: item.seq,
+          text: `SWAP: ${nameOf(ev.playerId)} ⇄ ${nameOf(ev.targetId)}`,
+          tone: 'info',
+        };
+      } else if (ev.type === 'rotate') {
+        nextCallout = { id: item.seq, text: 'HANDS ROTATED!', tone: 'info' };
+      } else if (ev.type === 'reverse') {
+        nextCallout = { id: item.seq, text: 'REVERSE!', tone: 'info' };
+      } else if (ev.type === 'skip') {
+        nextCallout = { id: item.seq, text: `SKIPPED ${nameOf(ev.playerId)}!`, tone: 'warn' };
+      } else if (ev.type === 'play' && ev.card.value === 'wild4') {
+        nextCallout = { id: item.seq, text: 'WILD +4!', tone: 'warn' };
+      }
+    }
+
+    if (nextCallout) {
+      setCallout(nextCallout);
+    }
+  }, [pendingEvents, view]);
+
+  useEffect(() => {
+    if (!callout) return;
+    const timer = setTimeout(() => setCallout(null), 1350);
+    return () => clearTimeout(timer);
+  }, [callout]);
 
   if (!view || !myId) return null;
 
@@ -93,6 +152,18 @@ export function GameHUD({ onOpenSettings }: GameHUDProps) {
           </button>
         </div>
       </div>
+
+      {/* Action callout popup */}
+      {callout && (
+        <div
+          key={callout.id}
+          className={`action-callout callout-${callout.tone}`}
+          role="status"
+          aria-live="polite"
+        >
+          {callout.text}
+        </div>
+      )}
 
       {/* Stack prompt banner */}
       {isMyTurn && view.drawPenalty > 0 && (

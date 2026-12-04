@@ -11,6 +11,15 @@ export const DRAW_PILE_TRANSFORM: CardTransform = {
   rotation: [-Math.PI / 2, 0, 0.06],
 };
 
+/**
+ * Face-down transform on top of the draw pile (back face pointing +Y up)
+ * so cards drawn into the player's hand physically flip over mid-air.
+ */
+export const DRAW_PILE_FACE_DOWN_TRANSFORM: CardTransform = {
+  position: [DRAW_PILE_POS[0], DRAW_PILE_POS[1] + 0.08, DRAW_PILE_POS[2]],
+  rotation: [Math.PI / 2, 0, 0.06],
+};
+
 function hashString(str: string): number {
   let h = 2166136261;
   for (let i = 0; i < str.length; i++) {
@@ -43,16 +52,24 @@ export function seatCardSpawn(relIndex: number, totalPlayers: number): CardTrans
   };
 }
 
-export function handLayout(count: number): CardTransform[] {
+export function handLayout(count: number, hoveredIndex: number | null = null): CardTransform[] {
   if (count <= 0) return [];
   const step = Math.min(0.46, 3.6 / Math.max(1, count));
   const mid = (count - 1) / 2;
+  const partAmount = Math.min(0.24, step * 0.55);
   const transforms: CardTransform[] = [];
 
   for (let i = 0; i < count; i++) {
     const offset = i - mid;
     const norm = mid > 0 ? offset / mid : 0;
-    const x = offset * step;
+    let partShift = 0;
+    if (hoveredIndex !== null && i !== hoveredIndex) {
+      const dist = Math.abs(i - hoveredIndex);
+      const dir = i < hoveredIndex ? -1 : 1;
+      partShift = dir * partAmount * (1 / (1 + (dist - 1) * 0.65));
+    }
+
+    const x = offset * step + partShift;
     const y = 0.96 - Math.abs(norm) * 0.14;
     const z = 2.48 + i * 0.008 + Math.abs(norm) * 0.04;
     const rotX = -0.66;

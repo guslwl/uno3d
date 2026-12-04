@@ -13,10 +13,12 @@ import {
   playYourTurnSfx,
 } from '../audio/sfx';
 import { useGameStore } from '../state/store';
+import { computeStaggerDelay } from '../three/animMath';
 
 export function useGameAudio(): void {
   const screen = useGameStore((s) => s.screen);
   const myId = useGameStore((s) => s.myId);
+  const hasView = useGameStore((s) => s.view !== null);
   const turnPlayerId = useGameStore((s) => s.view?.turnPlayerId ?? null);
   const pendingEvents = useGameStore((s) => s.pendingEvents);
   const error = useGameStore((s) => s.error);
@@ -24,6 +26,29 @@ export function useGameAudio(): void {
   const lastSeqRef = useRef(0);
   const prevTurnRef = useRef<string | null>(null);
   const prevErrorRef = useRef<string | null>(null);
+  const prevHasViewRef = useRef(false);
+  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  const schedule = (fn: () => void, delayMs: number) => {
+    if (delayMs <= 0) {
+      fn();
+      return;
+    }
+    const id = setTimeout(() => {
+      timersRef.current = timersRef.current.filter((t) => t !== id);
+      fn();
+    }, delayMs);
+    timersRef.current.push(id);
+  };
+
+  useEffect(() => {
+    return () => {
+      for (const id of timersRef.current) {
+        clearTimeout(id);
+      }
+      timersRef.current = [];
+    };
+  }, []);
 
   useEffect(() => {
     if (screen === 'lobby' || screen === 'game') {
@@ -32,6 +57,17 @@ export function useGameAudio(): void {
       stopMusic();
     }
   }, [screen]);
+
+  // Initial deal riffle when entering a match
+  useEffect(() => {
+    if (hasView && !prevHasViewRef.current) {
+      for (let i = 0; i < 5; i++) {
+        const delayMs = computeStaggerDelay(i, 5, 0.075, 0.35) * 1000;
+        schedule(() => playDrawSfx(0.9 + i * 0.04), delayMs);
+      }
+    }
+    prevHasViewRef.current = hasView;
+  }, [hasView]);
 
   useEffect(() => {
     for (const item of pendingEvents) {
@@ -43,9 +79,14 @@ export function useGameAudio(): void {
         case 'play':
           playCardSfx();
           break;
-        case 'draw':
-          playDrawSfx();
+        case 'draw': {
+          const steps = Math.min(ev.count, 8);
+          for (let i = 0; i < steps; i++) {
+            const delayMs = computeStaggerDelay(i, steps, 0.075, 0.55) * 1000;
+            schedule(() => playDrawSfx(0.92 + i * 0.03), delayMs);
+          }
           break;
+        }
         case 'reshuffle':
         case 'rotate':
           playShuffleSfx();
