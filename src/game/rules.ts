@@ -1,7 +1,25 @@
-import { COLORS, createDeck, isNumberCard, isWild, shuffle } from './deck';
+import { isValidColorForSide } from './colors';
+import {
+  createDeck,
+  flipCardToSide,
+  getStackableDrawAmount,
+  isValidStartCard,
+  isWild,
+  needsColorChoice,
+  shuffle,
+} from './deck';
 import { DEFAULT_RULES, sanitizeRules, type GameRules } from './gameRules';
 import type { Rng } from './rng';
-import type { Action, Card, Color, GameEvent, GameState, PlayerInfo } from './types';
+import type {
+  Action,
+  Card,
+  Color,
+  DeckId,
+  GameEvent,
+  GameState,
+  PendingRoulette,
+  PlayerInfo,
+} from './types';
 
 export type ActionResult =
   | { ok: true; state: GameState; events: GameEvent[] }
@@ -20,7 +38,8 @@ export function createGame(
     throw new Error(`Expected 2-8 players, got ${players.length}`);
   }
 
-  let drawPile = shuffle(createDeck(), rng);
+  const cleanRules = sanitizeRules(rules);
+  let drawPile = shuffle(createDeck(cleanRules.deckId), rng);
   const hands: Record<string, Card[]> = {};
   const unoCalled: Record<string, boolean> = {};
 
@@ -38,9 +57,9 @@ export function createGame(
     }
   }
 
-  // Flip the top card; if it is not a number card, put it back, reshuffle, and flip again.
+  // Flip the top card; if it is not a valid start card for this deck, reshuffle and flip again.
   let startCard = drawPile.pop()!;
-  while (!isNumberCard(startCard)) {
+  while (!isValidStartCard(startCard, cleanRules.deckId)) {
     drawPile.unshift(startCard);
     drawPile = shuffle(drawPile, rng);
     startCard = drawPile.pop()!;
@@ -51,13 +70,17 @@ export function createGame(
     hands,
     drawPile,
     discardPile: [startCard],
-    currentColor: startCard.color!,
+    currentColor: startCard.color ?? 'red',
+    activeSide: 'light',
     turn: 0,
     direction: 1,
     phase: 'playing',
-    rules: sanitizeRules(rules),
+    rules: cleanRules,
     drawPenalty: 0,
+    drawPenaltyMin: 0,
     pendingDraw: null,
+    pendingRoulette: null,
+    eliminated: [],
     unoCalled,
     unoVulnerable: null,
     winner: null,
@@ -65,8 +88,8 @@ export function createGame(
   };
 }
 
-export function canPlay(card: Card, top: Card, currentColor: Color): boolean {
-  if (isWild(card)) return true;
+export function canPlay(card: Card, top: Card, currentColor: Color, deckId?: DeckId): boolean {
+  if (deckId === 'allWild' || isWild(card)) return true;
   return card.color === currentColor || card.value === top.value;
 }
 
@@ -75,20 +98,50 @@ export interface PlayContext {
   currentColor: Color;
   drawPenalty: number;
   pendingDrawCardIds: string[];
+  deckId?: DeckId;
+  drawPenaltyMin?: number;
+  strictStacking?: boolean;
+  pendingRoulette?: PendingRoulette | null;
 }
 
 export function canPlayNow(card: Card, ctx: PlayContext): boolean {
+  if (ctx.pendingRoulette) {
+    return false;
+  }
   if (ctx.pendingDrawCardIds.length > 0 && !ctx.pendingDrawCardIds.includes(card.id)) {
     return false;
   }
-  if (ctx.drawPenalty > 0 && card.value !== 'draw2' && card.value !== 'wild4') {
-    return false;
+  if (ctx.drawPenalty > 0) {
+    const amt = getStackableDrawAmount(card);
+    if (amt <= 0) return false;
+    const strict = ctx.strictStacking ?? true;
+    return strict ? amt >= (ctx.drawPenaltyMin ?? 0) : true;
   }
-  return canPlay(card, ctx.top, ctx.currentColor);
+  return canPlay(card, ctx.top, ctx.currentColor, ctx.deckId);
 }
 
-function nextSeat(from: number, direction: 1 | -1, count: number): number {
-  return (from + direction + count) % count;
+function isEliminated(state: GameState, playerId: string): boolean {
+  return (state.eliminated ?? []).includes(playerId);
+}
+
+function activePlayers(state: GameState): PlayerInfo[] {
+  const elim = state.eliminated ?? [];
+  return state.players.filter((p) => !elim.includes(p.id));
+}
+
+function nextActiveSeat(state: GameState, from: number, steps = 1): number {
+  const count = state.players.length;
+  if (count <= 0) return 0;
+  let idx = from;
+  for (let s = 0; s < steps; s++) {
+    for (let guard = 0; guard < count; guard++) {
+      idx = (idx + state.direction + count) % count;
+      if (!isEliminated(state, state.players[idx]!.id)) {
+        break;
+      }
+    }
+  }
+  return idx;
 }
 
 function popDrawCard(state: GameState, rng: Rng, events: GameEvent[]): Card | null {
@@ -133,8 +186,78 @@ function drawForPlayer(
   return drawn;
 }
 
-function isValidColor(color: unknown): color is Color {
-  return typeof color === 'string' && (COLORS as readonly string[]).includes(color);
+function drawUntilColor(
+  state: GameState,
+  targetId: string,
+  color: Color,
+  rng: Rng,
+  events: GameEvent[]
+): Card[] {
+  const hand = state.hands[targetId]!;
+  const drawn: Card[] = [];
+
+  for (let i = 0; i < MAX_UNTIL_PLAYABLE_DRAWS; i++) {
+    const card = popDrawCard(state, rng, events);
+    if (!card) break;
+    hand.push(card);
+    drawn.push(card);
+    if (card.color === color) {
+      break;
+    }
+  }
+
+  if (hand.length > 2) {
+    state.unoCalled[targetId] = false;
+  }
+
+  if (drawn.length > 0) {
+    events.push({ type: 'draw', playerId: targetId, count: drawn.length });
+  }
+
+  return drawn;
+}
+
+function checkMercyElimination(
+  state: GameState,
+  targetId: string,
+  rng: Rng,
+  events: GameEvent[]
+): { eliminated: boolean; gameEnded: boolean } {
+  if (state.rules.mercyLimit <= 0 || isEliminated(state, targetId)) {
+    return { eliminated: false, gameEnded: false };
+  }
+
+  const hand = state.hands[targetId]!;
+  if (hand.length < state.rules.mercyLimit) {
+    return { eliminated: false, gameEnded: false };
+  }
+
+  const handSize = hand.length;
+  state.eliminated = [...(state.eliminated ?? []), targetId];
+  state.drawPile = shuffle([...state.drawPile, ...hand], rng);
+  state.hands[targetId] = [];
+  state.unoCalled[targetId] = false;
+  if (state.unoVulnerable === targetId) {
+    state.unoVulnerable = null;
+  }
+  if (state.pendingDraw?.playerId === targetId) {
+    state.pendingDraw = null;
+  }
+
+  events.push({ type: 'eliminated', playerId: targetId, handSize });
+
+  const remaining = activePlayers(state);
+  if (remaining.length <= 1) {
+    const winnerId = remaining[0]?.id ?? null;
+    state.phase = 'finished';
+    state.winner = winnerId;
+    if (winnerId) {
+      events.push({ type: 'win', playerId: winnerId });
+    }
+    return { eliminated: true, gameEnded: true };
+  }
+
+  return { eliminated: true, gameEnded: false };
 }
 
 export function applyAction(
@@ -151,6 +274,10 @@ export function applyAction(
   const playerIdx = state.players.findIndex((p) => p.id === playerId);
   if (playerIdx === -1) {
     return { ok: false, error: 'Unknown player' };
+  }
+
+  if (isEliminated(state, playerId)) {
+    return { ok: false, error: 'You have been eliminated' };
   }
 
   if (action.type === 'callUno') {
@@ -179,8 +306,52 @@ export function applyAction(
     next.unoVulnerable = null;
     events.push({ type: 'caught', playerId: action.targetId, by: playerId });
     drawForPlayer(next, action.targetId, 2, rng, events);
+    const mercy = checkMercyElimination(next, action.targetId, rng, events);
     next.lastActionAt = now;
+    if (mercy.gameEnded) {
+      return { ok: true, state: next, events };
+    }
+    if (mercy.eliminated && next.players[next.turn]?.id === action.targetId) {
+      next.turn = nextActiveSeat(next, next.turn, 1);
+      events.push({ type: 'turn', playerId: next.players[next.turn]!.id });
+    }
     return { ok: true, state: next, events };
+  }
+
+  if (action.type === 'chooseRouletteColor') {
+    if (!state.pendingRoulette || state.pendingRoulette.targetPlayerId !== playerId) {
+      return { ok: false, error: 'No Color Roulette choice pending for you' };
+    }
+    const activeSide = state.activeSide ?? 'light';
+    if (!isValidColorForSide(action.color, activeSide)) {
+      return { ok: false, error: 'Invalid color for current side' };
+    }
+
+    const next = structuredClone(state);
+    const events: GameEvent[] = [];
+    next.pendingRoulette = null;
+    next.currentColor = action.color;
+    next.unoVulnerable = null;
+    next.lastActionAt = now;
+
+    const drawn = drawUntilColor(next, playerId, action.color, rng, events);
+    events.push({ type: 'rouletteResult', playerId, color: action.color, count: drawn.length });
+
+    const mercy = checkMercyElimination(next, playerId, rng, events);
+    if (mercy.gameEnded) {
+      return { ok: true, state: next, events };
+    }
+
+    if (!mercy.eliminated) {
+      events.push({ type: 'skip', playerId });
+    }
+    next.turn = nextActiveSeat(next, next.turn, 1);
+    events.push({ type: 'turn', playerId: next.players[next.turn]!.id });
+    return { ok: true, state: next, events };
+  }
+
+  if (state.pendingRoulette !== null) {
+    return { ok: false, error: 'Must choose a color for Color Roulette' };
   }
 
   if (state.turn !== playerIdx) {
@@ -189,14 +360,14 @@ export function applyAction(
 
   const next = structuredClone(state);
   const events: GameEvent[] = [];
-  const playerCount = next.players.length;
+  const activeSide = next.activeSide ?? 'light';
 
   if (action.type === 'pass') {
     if (!next.pendingDraw || next.pendingDraw.playerId !== playerId) {
       return { ok: false, error: 'Cannot pass right now' };
     }
     next.pendingDraw = null;
-    next.turn = nextSeat(next.turn, next.direction, playerCount);
+    next.turn = nextActiveSeat(next, next.turn, 1);
     next.lastActionAt = now;
     events.push({ type: 'turn', playerId: next.players[next.turn]!.id });
     return { ok: true, state: next, events };
@@ -211,13 +382,20 @@ export function applyAction(
     next.unoVulnerable = null;
     next.lastActionAt = now;
 
-    // Taking an accumulated +2/+4 stack penalty.
+    // Taking an accumulated draw stack penalty.
     if (next.drawPenalty > 0) {
       const penalty = next.drawPenalty;
       next.drawPenalty = 0;
+      next.drawPenaltyMin = 0;
       drawForPlayer(next, playerId, penalty, rng, events);
-      events.push({ type: 'skip', playerId });
-      next.turn = nextSeat(next.turn, next.direction, playerCount);
+      const mercy = checkMercyElimination(next, playerId, rng, events);
+      if (mercy.gameEnded) {
+        return { ok: true, state: next, events };
+      }
+      if (!mercy.eliminated) {
+        events.push({ type: 'skip', playerId });
+      }
+      next.turn = nextActiveSeat(next, next.turn, 1);
       events.push({ type: 'turn', playerId: next.players[next.turn]!.id });
       return { ok: true, state: next, events };
     }
@@ -234,7 +412,7 @@ export function applyAction(
         if (!card) break;
         hand.push(card);
         drawnCards.push(card);
-        if (canPlay(card, top, next.currentColor)) {
+        if (canPlay(card, top, next.currentColor, next.rules.deckId)) {
           foundPlayable = card;
           break;
         }
@@ -247,10 +425,20 @@ export function applyAction(
         events.push({ type: 'draw', playerId, count: drawnCards.length });
       }
 
+      const mercy = checkMercyElimination(next, playerId, rng, events);
+      if (mercy.gameEnded) {
+        return { ok: true, state: next, events };
+      }
+      if (mercy.eliminated) {
+        next.turn = nextActiveSeat(next, next.turn, 1);
+        events.push({ type: 'turn', playerId: next.players[next.turn]!.id });
+        return { ok: true, state: next, events };
+      }
+
       if (foundPlayable) {
         next.pendingDraw = { playerId, cardIds: [foundPlayable.id] };
       } else {
-        next.turn = nextSeat(next.turn, next.direction, playerCount);
+        next.turn = nextActiveSeat(next, next.turn, 1);
         events.push({ type: 'turn', playerId: next.players[next.turn]!.id });
       }
       return { ok: true, state: next, events };
@@ -258,21 +446,31 @@ export function applyAction(
 
     // Count mode (draw N cards).
     const drawn = drawForPlayer(next, playerId, next.rules.drawCount, rng, events);
+    const mercy = checkMercyElimination(next, playerId, rng, events);
+    if (mercy.gameEnded) {
+      return { ok: true, state: next, events };
+    }
+    if (mercy.eliminated) {
+      next.turn = nextActiveSeat(next, next.turn, 1);
+      events.push({ type: 'turn', playerId: next.players[next.turn]!.id });
+      return { ok: true, state: next, events };
+    }
+
     const playableIds = drawn
-      .filter((c) => canPlay(c, top, next.currentColor))
+      .filter((c) => canPlay(c, top, next.currentColor, next.rules.deckId))
       .map((c) => c.id);
 
     if (playableIds.length > 0) {
       next.pendingDraw = { playerId, cardIds: playableIds };
     } else {
-      next.turn = nextSeat(next.turn, next.direction, playerCount);
+      next.turn = nextActiveSeat(next, next.turn, 1);
       events.push({ type: 'turn', playerId: next.players[next.turn]!.id });
     }
     return { ok: true, state: next, events };
   }
 
   if (action.type === 'play') {
-    const hand = next.hands[playerId]!;
+    let hand = next.hands[playerId]!;
     const cardIdx = hand.findIndex((c) => c.id === action.cardId);
     if (cardIdx === -1) {
       return { ok: false, error: 'Card not in hand' };
@@ -289,29 +487,51 @@ export function applyAction(
         currentColor: next.currentColor,
         drawPenalty: next.drawPenalty,
         pendingDrawCardIds,
+        deckId: next.rules.deckId,
+        drawPenaltyMin: next.drawPenaltyMin,
+        strictStacking: next.rules.strictStacking,
+        pendingRoulette: next.pendingRoulette,
       })
     ) {
       if (pendingDrawCardIds.length > 0) {
         return { ok: false, error: 'You may only play a playable card you just drew or pass' };
       }
       if (next.drawPenalty > 0) {
-        return { ok: false, error: 'Must stack a +2/+4 or take the draw penalty' };
+        const minReq =
+          next.rules.strictStacking && next.drawPenaltyMin > 0
+            ? `+${next.drawPenaltyMin}+`
+            : 'any draw card';
+        return { ok: false, error: `Must stack ${minReq} or take the draw penalty` };
       }
       return { ok: false, error: 'Card does not match color or value' };
     }
 
-    if (isWild(card) && !isValidColor(action.chosenColor)) {
+    const requireColor = needsColorChoice(card, next.rules.deckId);
+    if (requireColor && !isValidColorForSide(action.chosenColor, activeSide)) {
       return { ok: false, error: 'Must choose a valid color for wild card' };
     }
 
-    const willWin = hand.length === 1;
-    if (next.rules.sevenSwap && card.value === '7' && !willWin) {
+    const willWin =
+      hand.length === 1 ||
+      (card.value === 'discardAll' &&
+        card.color !== null &&
+        hand.every((c) => c.color === card.color));
+
+    const targetId = action.targetPlayerId ?? action.swapTargetId;
+    const needsTarget =
+      !willWin &&
+      ((next.rules.sevenSwap && card.value === '7') ||
+        card.value === 'wildSwap' ||
+        card.value === 'wildTargetDraw2');
+
+    if (needsTarget) {
       if (
-        !action.swapTargetId ||
-        action.swapTargetId === playerId ||
-        !next.players.some((p) => p.id === action.swapTargetId)
+        !targetId ||
+        targetId === playerId ||
+        !next.players.some((p) => p.id === targetId) ||
+        isEliminated(next, targetId)
       ) {
-        return { ok: false, error: 'Must choose another player to swap hands with' };
+        return { ok: false, error: 'Must choose an active opponent' };
       }
     }
 
@@ -319,17 +539,53 @@ export function applyAction(
     next.unoVulnerable = null;
 
     hand.splice(cardIdx, 1);
+
+    let discardedExtras: Card[] = [];
+    if (card.value === 'discardAll' && card.color !== null) {
+      const extras: Card[] = [];
+      const kept: Card[] = [];
+      for (const c of hand) {
+        if (c.color === card.color) {
+          extras.push(c);
+        } else {
+          kept.push(c);
+        }
+      }
+      hand = kept;
+      next.hands[playerId] = kept;
+      for (const extra of extras) {
+        next.discardPile.push(extra);
+      }
+      discardedExtras = extras;
+    }
+
     next.discardPile.push(card);
     next.pendingDraw = null;
-    next.currentColor = isWild(card) ? action.chosenColor! : card.color!;
+
+    if (requireColor) {
+      next.currentColor = action.chosenColor!;
+    } else if (card.color !== null) {
+      next.currentColor = card.color;
+    }
+
     next.lastActionAt = now;
 
     events.push({
       type: 'play',
       playerId,
       card,
-      chosenColor: isWild(card) ? action.chosenColor : undefined,
+      chosenColor: requireColor ? action.chosenColor : undefined,
     });
+
+    if (card.value === 'discardAll' && card.color !== null) {
+      events.push({
+        type: 'discardAll',
+        playerId,
+        color: card.color,
+        count: discardedExtras.length + 1,
+        cardIds: [...discardedExtras.map((c) => c.id), card.id],
+      });
+    }
 
     if (hand.length === 0) {
       next.phase = 'finished';
@@ -338,27 +594,34 @@ export function applyAction(
       return { ok: true, state: next, events };
     }
 
-    // Apply 7 swap or 0 rotate before normal UNO vulnerability check.
-    if (next.rules.sevenSwap && card.value === '7') {
-      const targetId = action.swapTargetId!;
-      const myNewHand = next.hands[targetId]!;
+    // Apply hand-changing effects (7 swap, wildSwap, 0 rotate) before normal UNO vulnerability check.
+    if ((next.rules.sevenSwap && card.value === '7') || card.value === 'wildSwap') {
+      const swapId = targetId!;
+      const myNewHand = next.hands[swapId]!;
       const targetNewHand = next.hands[playerId]!;
       next.hands[playerId] = myNewHand;
-      next.hands[targetId] = targetNewHand;
+      next.hands[swapId] = targetNewHand;
       next.unoVulnerable = null;
       next.unoCalled[playerId] = false;
-      next.unoCalled[targetId] = false;
-      events.push({ type: 'swap', playerId, targetId });
+      next.unoCalled[swapId] = false;
+      events.push({ type: 'swap', playerId, targetId: swapId });
     } else if (next.rules.zeroRotate && card.value === '0') {
+      const active = activePlayers(next);
       const newHands: Record<string, Card[]> = {};
-      for (let i = 0; i < playerCount; i++) {
-        const fromId = next.players[i]!.id;
-        const toId = next.players[nextSeat(i, next.direction, playerCount)]!.id;
+      for (const p of next.players) {
+        if (isEliminated(next, p.id)) {
+          newHands[p.id] = next.hands[p.id]!;
+        }
+      }
+      for (let i = 0; i < active.length; i++) {
+        const fromId = active[i]!.id;
+        const toIdx = (i + next.direction + active.length) % active.length;
+        const toId = active[toIdx]!.id;
         newHands[toId] = next.hands[fromId]!;
       }
       next.hands = newHands;
       next.unoVulnerable = null;
-      for (const p of next.players) {
+      for (const p of active) {
         next.unoCalled[p.id] = false;
       }
       events.push({ type: 'rotate', direction: next.direction });
@@ -370,42 +633,114 @@ export function applyAction(
       }
     }
 
-    if (next.rules.stacking && (card.value === 'draw2' || card.value === 'wild4')) {
-      next.drawPenalty += card.value === 'draw2' ? 2 : 4;
-      next.turn = nextSeat(next.turn, next.direction, playerCount);
-      events.push({
-        type: 'stack',
-        playerId: next.players[next.turn]!.id,
-        total: next.drawPenalty,
-      });
-    } else if (card.value === 'skip') {
-      const skippedIdx = nextSeat(next.turn, next.direction, playerCount);
+    const stackAmt = getStackableDrawAmount(card);
+    const activeCount = activePlayers(next).length;
+
+    if (card.value === 'flip') {
+      const newSide = activeSide === 'light' ? 'dark' : 'light';
+      next.activeSide = newSide;
+      for (const p of next.players) {
+        for (const c of next.hands[p.id]!) {
+          flipCardToSide(c, newSide);
+        }
+      }
+      for (const c of next.drawPile) {
+        flipCardToSide(c, newSide);
+      }
+      for (const c of next.discardPile) {
+        flipCardToSide(c, newSide);
+      }
+      const flippedTop = next.discardPile[next.discardPile.length - 1]!;
+      next.currentColor = flippedTop.color ?? (newSide === 'dark' ? 'pink' : 'red');
+      events.push({ type: 'flip', playerId, side: newSide });
+      next.turn = nextActiveSeat(next, next.turn, 1);
+    } else if (card.value === 'wildColorRoulette') {
+      const rIdx = nextActiveSeat(next, next.turn, 1);
+      const rId = next.players[rIdx]!.id;
+      next.turn = rIdx;
+      next.pendingRoulette = { targetPlayerId: rId, playedBy: playerId };
+      events.push({ type: 'rouletteStart', playerId: rId, by: playerId });
+      events.push({ type: 'turn', playerId: rId });
+      return { ok: true, state: next, events };
+    } else if (card.value === 'wildDrawColor') {
+      const tIdx = nextActiveSeat(next, next.turn, 1);
+      const tId = next.players[tIdx]!.id;
+      drawUntilColor(next, tId, next.currentColor, rng, events);
+      const mercy = checkMercyElimination(next, tId, rng, events);
+      if (mercy.gameEnded) {
+        return { ok: true, state: next, events };
+      }
+      if (!mercy.eliminated) {
+        events.push({ type: 'skip', playerId: tId });
+      }
+      next.turn = nextActiveSeat(next, tIdx, 1);
+    } else if (card.value === 'wildTargetDraw2') {
+      const tId = targetId!;
+      drawForPlayer(next, tId, 2, rng, events);
+      events.push({ type: 'targetDraw', playerId, targetId: tId, count: 2 });
+      const mercy = checkMercyElimination(next, tId, rng, events);
+      if (mercy.gameEnded) {
+        return { ok: true, state: next, events };
+      }
+      next.turn = nextActiveSeat(next, next.turn, 1);
+    } else if (card.value === 'skipAll') {
+      events.push({ type: 'skipAll', playerId });
+      // Turn stays with the current player
+    } else if (card.value === 'wildDoubleSkip') {
+      if (activeCount === 2) {
+        const skippedIdx = nextActiveSeat(next, next.turn, 1);
+        events.push({ type: 'skip', playerId: next.players[skippedIdx]!.id });
+        // Returns to current player in 2-player game
+      } else {
+        const s1 = nextActiveSeat(next, next.turn, 1);
+        const s2 = nextActiveSeat(next, s1, 1);
+        events.push({ type: 'skip', playerId: next.players[s1]!.id });
+        events.push({ type: 'skip', playerId: next.players[s2]!.id });
+        next.turn = nextActiveSeat(next, s2, 1);
+      }
+    } else if (card.value === 'skip' || card.value === 'wildSkip') {
+      const skippedIdx = nextActiveSeat(next, next.turn, 1);
       events.push({ type: 'skip', playerId: next.players[skippedIdx]!.id });
-      next.turn = nextSeat(skippedIdx, next.direction, playerCount);
-    } else if (card.value === 'reverse') {
+      next.turn = nextActiveSeat(next, skippedIdx, 1);
+    } else if (card.value === 'reverse' || card.value === 'wildReverse') {
       next.direction = next.direction === 1 ? -1 : 1;
       events.push({ type: 'reverse' });
-      if (playerCount === 2) {
-        const skippedIdx = nextSeat(next.turn, next.direction, playerCount);
+      if (activeCount === 2) {
+        const skippedIdx = nextActiveSeat(next, next.turn, 1);
         events.push({ type: 'skip', playerId: next.players[skippedIdx]!.id });
-        next.turn = nextSeat(skippedIdx, next.direction, playerCount);
+        next.turn = nextActiveSeat(next, skippedIdx, 1);
       } else {
-        next.turn = nextSeat(next.turn, next.direction, playerCount);
+        next.turn = nextActiveSeat(next, next.turn, 1);
       }
-    } else if (card.value === 'draw2') {
-      const targetIdx = nextSeat(next.turn, next.direction, playerCount);
-      const targetId = next.players[targetIdx]!.id;
-      drawForPlayer(next, targetId, 2, rng, events);
-      events.push({ type: 'skip', playerId: targetId });
-      next.turn = nextSeat(targetIdx, next.direction, playerCount);
-    } else if (card.value === 'wild4') {
-      const targetIdx = nextSeat(next.turn, next.direction, playerCount);
-      const targetId = next.players[targetIdx]!.id;
-      drawForPlayer(next, targetId, 4, rng, events);
-      events.push({ type: 'skip', playerId: targetId });
-      next.turn = nextSeat(targetIdx, next.direction, playerCount);
+    } else if (stackAmt > 0) {
+      if (card.value === 'wildReverse4') {
+        next.direction = next.direction === 1 ? -1 : 1;
+        events.push({ type: 'reverse' });
+      }
+      if (next.rules.stacking) {
+        next.drawPenalty += stackAmt;
+        next.drawPenaltyMin = stackAmt;
+        next.turn = nextActiveSeat(next, next.turn, 1);
+        events.push({
+          type: 'stack',
+          playerId: next.players[next.turn]!.id,
+          total: next.drawPenalty,
+        });
+      } else {
+        const tIdx = nextActiveSeat(next, next.turn, 1);
+        const tId = next.players[tIdx]!.id;
+        drawForPlayer(next, tId, stackAmt, rng, events);
+        const mercy = checkMercyElimination(next, tId, rng, events);
+        if (mercy.gameEnded) {
+          return { ok: true, state: next, events };
+        }
+        if (!mercy.eliminated) {
+          events.push({ type: 'skip', playerId: tId });
+        }
+        next.turn = nextActiveSeat(next, tIdx, 1);
+      }
     } else {
-      next.turn = nextSeat(next.turn, next.direction, playerCount);
+      next.turn = nextActiveSeat(next, next.turn, 1);
     }
 
     events.push({ type: 'turn', playerId: next.players[next.turn]!.id });

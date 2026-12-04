@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { COLOR_META } from '../game/colors';
+import { getDeckDefinition } from '../game/deck';
 import { describeRules } from '../game/gameRules';
-import type { Color } from '../game/types';
 import { useGameStore } from '../state/store';
+import { getAvatarStyle } from './avatars';
 import { ColorPicker } from './ColorPicker';
 import { SwapPicker } from './SwapPicker';
 import { WinnerOverlay } from './WinnerOverlay';
@@ -10,17 +12,16 @@ interface GameHUDProps {
   onOpenSettings: () => void;
 }
 
-const COLOR_HEX: Record<Color, string> = {
-  red: '#e63946',
-  yellow: '#f4b400',
-  green: '#2a9d8f',
-  blue: '#277da1',
-};
-
 interface CalloutState {
   id: number;
   text: string;
-  tone: 'info' | 'warn' | 'uno';
+  tone: 'info' | 'warn' | 'uno' | 'dark' | 'danger';
+}
+
+interface FlashState {
+  id: number;
+  tone: 'dark' | 'light' | 'danger' | 'color';
+  colorHex?: string;
 }
 
 export function GameHUD({ onOpenSettings }: GameHUDProps) {
@@ -29,16 +30,20 @@ export function GameHUD({ onOpenSettings }: GameHUDProps) {
   const error = useGameStore((s) => s.error);
   const eventLog = useGameStore((s) => s.eventLog);
   const pendingEvents = useGameStore((s) => s.pendingEvents);
+  const darkMode = useGameStore((s) => s.settings.darkMode);
+  const updateSettings = useGameStore((s) => s.updateSettings);
   const sendAction = useGameStore((s) => s.sendAction);
   const leaveLobby = useGameStore((s) => s.leaveLobby);
   const clearError = useGameStore((s) => s.clearError);
 
   const [callout, setCallout] = useState<CalloutState | null>(null);
+  const [flash, setFlash] = useState<FlashState | null>(null);
   const lastSeqRef = useRef(0);
 
   useEffect(() => {
     if (!view) return;
     let nextCallout: CalloutState | null = null;
+    let nextFlash: FlashState | null = null;
     const nameOf = (id: string) => view.players.find((p) => p.id === id)?.name ?? 'Player';
 
     for (const item of pendingEvents) {
@@ -52,6 +57,51 @@ export function GameHUD({ onOpenSettings }: GameHUDProps) {
         nextCallout = {
           id: item.seq,
           text: `CAUGHT ${nameOf(ev.playerId)}! +2`,
+          tone: 'warn',
+        };
+      } else if (ev.type === 'eliminated') {
+        nextCallout = {
+          id: item.seq,
+          text: `${nameOf(ev.playerId)} KNOCKED OUT! (${ev.handSize})`,
+          tone: 'danger',
+        };
+        nextFlash = { id: item.seq, tone: 'danger' };
+      } else if (ev.type === 'flip') {
+        nextCallout = {
+          id: item.seq,
+          text: `FLIP TO ${ev.side.toUpperCase()} SIDE!`,
+          tone: ev.side === 'dark' ? 'dark' : 'info',
+        };
+        nextFlash = { id: item.seq, tone: ev.side === 'dark' ? 'dark' : 'light' };
+      } else if (ev.type === 'skipAll') {
+        nextCallout = {
+          id: item.seq,
+          text: 'SKIP EVERYONE!',
+          tone: 'info',
+        };
+      } else if (ev.type === 'discardAll') {
+        nextCallout = {
+          id: item.seq,
+          text: `DISCARD ALL ${ev.color.toUpperCase()}! (${ev.count})`,
+          tone: 'info',
+        };
+        nextFlash = { id: item.seq, tone: 'color', colorHex: COLOR_META[ev.color].hex };
+      } else if (ev.type === 'rouletteStart') {
+        nextCallout = {
+          id: item.seq,
+          text: `COLOR ROULETTE: ${nameOf(ev.playerId)}!`,
+          tone: 'warn',
+        };
+      } else if (ev.type === 'rouletteResult') {
+        nextCallout = {
+          id: item.seq,
+          text: `ROULETTE: ${ev.color.toUpperCase()} (+${ev.count})`,
+          tone: 'warn',
+        };
+      } else if (ev.type === 'targetDraw') {
+        nextCallout = {
+          id: item.seq,
+          text: `${nameOf(ev.targetId)} HIT +${ev.count}!`,
           tone: 'warn',
         };
       } else if (ev.type === 'stack') {
@@ -68,13 +118,40 @@ export function GameHUD({ onOpenSettings }: GameHUDProps) {
         nextCallout = { id: item.seq, text: 'REVERSE!', tone: 'info' };
       } else if (ev.type === 'skip') {
         nextCallout = { id: item.seq, text: `SKIPPED ${nameOf(ev.playerId)}!`, tone: 'warn' };
-      } else if (ev.type === 'play' && ev.card.value === 'wild4') {
-        nextCallout = { id: item.seq, text: 'WILD +4!', tone: 'warn' };
+      } else if (ev.type === 'play') {
+        switch (ev.card.value) {
+          case 'wild4':
+            nextCallout = { id: item.seq, text: 'WILD +4!', tone: 'warn' };
+            break;
+          case 'wildReverse4':
+            nextCallout = { id: item.seq, text: 'REVERSE +4!', tone: 'danger' };
+            break;
+          case 'wild6':
+            nextCallout = { id: item.seq, text: 'WILD +6!', tone: 'danger' };
+            nextFlash = { id: item.seq, tone: 'danger' };
+            break;
+          case 'wild10':
+            nextCallout = { id: item.seq, text: 'WILD +10!', tone: 'danger' };
+            nextFlash = { id: item.seq, tone: 'danger' };
+            break;
+          case 'wildDrawColor':
+            nextCallout = { id: item.seq, text: 'DRAW COLOR!', tone: 'dark' };
+            break;
+          case 'wildDoubleSkip':
+            nextCallout = { id: item.seq, text: 'DOUBLE SKIP!', tone: 'warn' };
+            break;
+          case 'draw5':
+            nextCallout = { id: item.seq, text: 'DRAW +5!', tone: 'danger' };
+            break;
+        }
       }
     }
 
     if (nextCallout) {
       setCallout(nextCallout);
+    }
+    if (nextFlash) {
+      setFlash(nextFlash);
     }
   }, [pendingEvents, view]);
 
@@ -84,33 +161,76 @@ export function GameHUD({ onOpenSettings }: GameHUDProps) {
     return () => clearTimeout(timer);
   }, [callout]);
 
+  useEffect(() => {
+    if (!flash) return;
+    const timer = setTimeout(() => setFlash(null), 580);
+    return () => clearTimeout(timer);
+  }, [flash]);
+
   if (!view || !myId) return null;
 
-  const isMyTurn = view.phase === 'playing' && view.turnPlayerId === myId;
+  const mePlayer = view.players.find((p) => p.id === myId);
+  const amEliminated = Boolean(mePlayer?.eliminated);
+  const isMyTurn = view.phase === 'playing' && !amEliminated && view.turnPlayerId === myId;
   const turnPlayer = view.players.find((p) => p.id === view.turnPlayerId);
   const vulnerablePlayer =
-    view.unoVulnerable && view.unoVulnerable !== myId
-      ? view.players.find((p) => p.id === view.unoVulnerable)
+    !amEliminated && view.unoVulnerable && view.unoVulnerable !== myId
+      ? view.players.find((p) => p.id === view.unoVulnerable && !p.eliminated)
       : null;
   const ruleChips = describeRules(view.rules).filter((label) => label !== 'Draw 1');
+  const deckDef = getDeckDefinition(view.rules.deckId);
+  const deckLabel =
+    view.rules.deckId === 'flip'
+      ? `${deckDef.shortName} · ${view.activeSide.toUpperCase()}`
+      : deckDef.shortName;
+  const mercyLimit = view.rules.mercyLimit;
+  const mercyDanger = mercyLimit > 0 && view.me.hand.length >= mercyLimit - 5;
+  const mercyPct =
+    mercyLimit > 0 ? Math.min(100, Math.round((view.me.hand.length / mercyLimit) * 100)) : 0;
+  const rouletteOther =
+    view.pendingRoulette && view.pendingRoulette.targetPlayerId !== myId
+      ? view.players.find((p) => p.id === view.pendingRoulette!.targetPlayerId)
+      : null;
+
+  const myName = mePlayer?.name ?? 'You';
+  const myAvatar = getAvatarStyle(myName, myId);
 
   return (
     <div className="hud-root">
+      {flash && (
+        <div
+          key={flash.id}
+          className={`screen-flash flash-${flash.tone}`}
+          style={
+            flash.colorHex
+              ? ({ '--flash-color': flash.colorHex } as CSSProperties)
+              : undefined
+          }
+          aria-hidden="true"
+        />
+      )}
+
       {/* Top bar */}
       <div className="hud-top">
         <div className="hud-top-left">
           <div className={`turn-pill ${isMyTurn ? 'turn-pill-mine' : ''}`}>
-            <span
-              className="color-swatch"
-              style={{ backgroundColor: COLOR_HEX[view.currentColor] }}
-              title={`Current color: ${view.currentColor}`}
-            />
+            {view.rules.deckId === 'allWild' ? (
+              <span className="color-swatch color-swatch-rainbow" title="All Wild" />
+            ) : (
+              <span
+                className="color-swatch"
+                style={{ backgroundColor: COLOR_META[view.currentColor].hex }}
+                title={`Current color: ${COLOR_META[view.currentColor].label}`}
+              />
+            )}
             <span className="turn-text">
               {view.phase === 'finished'
                 ? 'Game Over'
-                : isMyTurn
-                  ? 'Your Turn!'
-                  : `${turnPlayer?.name ?? 'Player'}'s Turn`}
+                : amEliminated
+                  ? 'Eliminated (Spectating)'
+                  : isMyTurn
+                    ? 'Your Turn!'
+                    : `${turnPlayer?.name ?? 'Player'}'s Turn`}
             </span>
             {view.drawPenalty > 0 && !isMyTurn && (
               <span className="penalty-badge">+{view.drawPenalty} pending</span>
@@ -123,18 +243,42 @@ export function GameHUD({ onOpenSettings }: GameHUDProps) {
             </span>
           </div>
 
-          {ruleChips.length > 0 && (
-            <div className="hud-rule-chips">
-              {ruleChips.map((chip) => (
-                <span key={chip} className="hud-rule-chip">
-                  {chip}
-                </span>
+          <div className="hud-rule-chips">
+            <span
+              className={`hud-rule-chip hud-deck-chip ${
+                view.activeSide === 'dark' ? 'hud-deck-dark' : ''
+              }`}
+            >
+              {deckLabel}
+            </span>
+            {ruleChips.map((chip) => (
+              <span key={chip} className="hud-rule-chip">
+                {chip}
+              </span>
+            ))}
+          </div>
+
+          {eventLog.length > 0 && (
+            <div className="event-log" aria-live="polite">
+              {eventLog.slice(-4).map((entry) => (
+                <div key={entry.id} className="event-log-item">
+                  {entry.text}
+                </div>
               ))}
             </div>
           )}
         </div>
 
         <div className="hud-top-right">
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => updateSettings({ darkMode: !darkMode })}
+            aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+            title={darkMode ? 'Light Mode' : 'Dark Mode'}
+          >
+            {darkMode ? '☀' : '🌙'}
+          </button>
           <button
             type="button"
             className="icon-btn"
@@ -162,10 +306,28 @@ export function GameHUD({ onOpenSettings }: GameHUDProps) {
         </div>
       )}
 
+      {/* Eliminated spectator banner */}
+      {amEliminated && view.phase === 'playing' && (
+        <div className="eliminated-banner" role="status">
+          You hit the Mercy limit ({mercyLimit} cards) — spectating remaining players
+        </div>
+      )}
+
+      {/* Roulette waiting banner */}
+      {rouletteOther && view.phase === 'playing' && (
+        <div className="roulette-banner" role="status">
+          Waiting for {rouletteOther.name} to pick a Color Roulette color…
+        </div>
+      )}
+
       {/* Stack prompt banner */}
-      {isMyTurn && view.drawPenalty > 0 && (
+      {isMyTurn && view.drawPenalty > 0 && view.pendingRoulette === null && (
         <div className="stack-banner" role="status">
-          Stack a +2 / +4 or click the deck to take {view.drawPenalty} cards
+          Stack{' '}
+          {view.rules.strictStacking && view.drawPenaltyMin > 0
+            ? `+${view.drawPenaltyMin} or higher`
+            : 'any draw card'}{' '}
+          or click the deck to take {view.drawPenalty} cards
         </div>
       )}
 
@@ -179,20 +341,46 @@ export function GameHUD({ onOpenSettings }: GameHUDProps) {
         </div>
       )}
 
-      {/* Event log */}
-      {eventLog.length > 0 && (
-        <div className="event-log" aria-live="polite">
-          {eventLog.map((entry) => (
-            <div key={entry.id} className="event-log-item">
-              {entry.text}
+      {/* Bottom bar: Local Player Console Plate + Catch UNO */}
+      <div className="hud-bottom-row">
+        <div
+          className={`player-hud-plate ${isMyTurn ? 'player-hud-plate-turn' : ''} ${
+            amEliminated ? 'player-hud-plate-out' : ''
+          }`}
+        >
+          <span
+            className="avatar-badge"
+            style={{ background: myAvatar.bg, borderColor: isMyTurn ? '#ffd166' : myAvatar.ring }}
+          >
+            {myAvatar.initials}
+          </span>
+          <div className="player-hud-info">
+            <div className="player-hud-name-row">
+              <span className="player-hud-name">{myName}</span>
+              {mePlayer?.unoCalled && !amEliminated && view.me.hand.length <= 2 && (
+                <span className="seat-tag-uno">UNO!</span>
+              )}
+              {amEliminated && <span className="seat-tag-out">OUT</span>}
             </div>
-          ))}
+            <div className="player-hud-sub">
+              <span>
+                {mercyLimit > 0
+                  ? `${view.me.hand.length} / ${mercyLimit} cards`
+                  : `${view.me.hand.length} card${view.me.hand.length === 1 ? '' : 's'}`}
+              </span>
+            </div>
+            {mercyLimit > 0 && !amEliminated && (
+              <div className="mercy-bar" aria-label="Mercy card limit progress">
+                <div
+                  className={`mercy-bar-fill ${mercyDanger ? 'mercy-bar-danger' : ''}`}
+                  style={{ width: `${mercyPct}%` }}
+                />
+              </div>
+            )}
+          </div>
         </div>
-      )}
 
-      {/* Bottom action bar (shown only when Catch is available) */}
-      {vulnerablePlayer && (
-        <div className="hud-bottom">
+        {vulnerablePlayer && (
           <button
             type="button"
             className="btn btn-catch"
@@ -200,8 +388,8 @@ export function GameHUD({ onOpenSettings }: GameHUDProps) {
           >
             Catch {vulnerablePlayer.name}! (+2)
           </button>
-        </div>
-      )}
+        )}
+      </div>
 
       <ColorPicker />
       <SwapPicker />

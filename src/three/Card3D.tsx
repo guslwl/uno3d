@@ -1,9 +1,9 @@
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import type { Card } from '../game/types';
+import type { Card, DeckId, Side } from '../game/types';
 import type { Theme } from '../themes/types';
-import { evaluateCardFlight } from './animMath';
+import { evaluateCardFlight, evaluateFlipSpin } from './animMath';
 import { recordCardOrigin } from './cardOriginRegistry';
 import { getCardBackTexture, getCardFrontTexture } from './cardTextures';
 import type { CardTransform } from './layout';
@@ -21,7 +21,14 @@ interface Card3DProps {
   flightDuration?: number;
   flightArc?: number;
   landPop?: number;
+  flightSpinZ?: number;
+  flightSlam?: boolean;
   theme: Theme;
+  side?: Side;
+  deckId?: DeckId;
+  flipTrigger?: number;
+  flipDelay?: number;
+  flipArc?: number;
   onClick?: () => void;
   hoverable?: boolean;
   hoverStyle?: HoverStyle;
@@ -31,6 +38,56 @@ interface Card3DProps {
 }
 
 const sharedPlaneGeo = new THREE.PlaneGeometry(CARD_WIDTH, CARD_HEIGHT);
+const haloPlaneGeo = new THREE.PlaneGeometry(CARD_WIDTH + 0.085, CARD_HEIGHT + 0.085);
+
+let cachedHaloTex: THREE.CanvasTexture | null = null;
+
+function getCardHaloTexture(): THREE.CanvasTexture {
+  if (cachedHaloTex) return cachedHaloTex;
+  const w = 128;
+  const h = 176;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  const drawRounded = (pad: number, r: number) => {
+    ctx.beginPath();
+    ctx.moveTo(pad + r, pad);
+    ctx.lineTo(w - pad - r, pad);
+    ctx.quadraticCurveTo(w - pad, pad, w - pad, pad + r);
+    ctx.lineTo(w - pad, h - pad - r);
+    ctx.quadraticCurveTo(w - pad, h - pad, w - pad - r, h - pad);
+    ctx.lineTo(pad + r, h - pad);
+    ctx.quadraticCurveTo(pad, h - pad, pad, h - pad - r);
+    ctx.lineTo(pad, pad + r);
+    ctx.quadraticCurveTo(pad, pad, pad + r, pad);
+    ctx.closePath();
+  };
+
+  ctx.clearRect(0, 0, w, h);
+  ctx.shadowColor = '#ffffff';
+  ctx.shadowBlur = 10;
+  ctx.lineWidth = 7;
+  ctx.strokeStyle = '#ffffff';
+  drawRounded(8, 15);
+  ctx.stroke();
+
+  // Knock out the center so only the crisp outer halo ring shows behind the card
+  ctx.save();
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = '#000000';
+  drawRounded(11, 13);
+  ctx.fill();
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  cachedHaloTex = tex;
+  return tex;
+}
 
 export function Card3D({
   card,
@@ -40,7 +97,14 @@ export function Card3D({
   flightDuration = 0.42,
   flightArc = 0.72,
   landPop = 0,
+  flightSpinZ = 0,
+  flightSlam = false,
   theme,
+  side = 'light',
+  deckId = 'classic',
+  flipTrigger = 0,
+  flipDelay = 0,
+  flipArc = 0.38,
   onClick,
   hoverable = false,
   hoverStyle,
@@ -49,15 +113,30 @@ export function Card3D({
   onHoverChange,
 }: Card3DProps) {
   const groupRef = useRef<THREE.Group>(null);
+  const frontMatRef = useRef<THREE.MeshStandardMaterial>(null);
+  const backMatRef = useRef<THREE.MeshStandardMaterial>(null);
   const [hovered, setHovered] = useState(false);
 
   const effectiveHoverStyle: HoverStyle = hoverStyle ?? (hoverable ? 'playable' : 'none');
 
   const frontTex = useMemo(
-    () => (card ? getCardFrontTexture(card) : getCardBackTexture(theme)),
-    [card, theme]
+    () => (card ? getCardFrontTexture(card, side) : getCardBackTexture(theme, deckId, side)),
+    [card, theme, deckId, side]
   );
-  const backTex = useMemo(() => getCardBackTexture(theme), [theme]);
+  const backTex = useMemo(() => getCardBackTexture(theme, deckId, side), [theme, deckId, side]);
+  const haloTex = useMemo(() => getCardHaloTexture(), []);
+
+  const flipAnimRef = useRef({
+    active: false,
+    elapsed: 0,
+    delay: flipDelay,
+    duration: 0.52,
+    arc: flipArc,
+    swapped: false,
+    pendingFrontTex: frontTex,
+    pendingBackTex: backTex,
+  });
+  const lastFlipTriggerRef = useRef(flipTrigger);
 
   const flightRef = useRef({
     active: Boolean(spawnFrom),
@@ -67,6 +146,8 @@ export function Card3D({
     duration: flightDuration,
     arc: flightArc,
     landPop,
+    spinZ: flightSpinZ,
+    slam: flightSlam,
   });
 
   useEffect(() => {
@@ -77,7 +158,43 @@ export function Card3D({
     g.rotation.set(...f.from.rotation);
     g.scale.setScalar(1);
     g.visible = !f.active || f.delay <= 0;
+
+    if (frontMatRef.current) {
+      frontMatRef.current.map = frontTex;
+      frontMatRef.current.needsUpdate = true;
+    }
+    if (backMatRef.current) {
+      backMatRef.current.map = backTex;
+      backMatRef.current.needsUpdate = true;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (flipTrigger !== lastFlipTriggerRef.current) {
+      lastFlipTriggerRef.current = flipTrigger;
+      const fa = flipAnimRef.current;
+      fa.active = true;
+      fa.elapsed = 0;
+      fa.delay = flipDelay;
+      fa.arc = flipArc;
+      fa.swapped = false;
+      fa.pendingFrontTex = frontTex;
+      fa.pendingBackTex = backTex;
+    } else if (!flipAnimRef.current.active) {
+      if (frontMatRef.current && frontMatRef.current.map !== frontTex) {
+        frontMatRef.current.map = frontTex;
+        frontMatRef.current.needsUpdate = true;
+      }
+      if (backMatRef.current && backMatRef.current.map !== backTex) {
+        backMatRef.current.map = backTex;
+        backMatRef.current.needsUpdate = true;
+      }
+    } else {
+      flipAnimRef.current.pendingFrontTex = frontTex;
+      flipAnimRef.current.pendingBackTex = backTex;
+    }
+  }, [flipTrigger, flipDelay, flipArc, frontTex, backTex]);
 
   useEffect(() => {
     if (effectiveHoverStyle === 'none' && hovered) {
@@ -124,6 +241,8 @@ export function Card3D({
       const res = evaluateCardFlight(flight.from, target, t, {
         arcHeight: flight.arc,
         landScalePop: flight.landPop,
+        spinZ: flight.spinZ,
+        slam: flight.slam,
       });
       g.position.set(...res.position);
       g.rotation.set(...res.rotation);
@@ -134,6 +253,39 @@ export function Card3D({
       return;
     }
 
+    let extraY = 0;
+    let extraRotY = 0;
+    let extraRotZ = 0;
+    let flipScale = 1;
+    let flippingNow = false;
+    const fa = flipAnimRef.current;
+    if (fa.active) {
+      fa.elapsed += dt;
+      if (fa.elapsed >= fa.delay) {
+        flippingNow = true;
+        const t = Math.min(1, (fa.elapsed - fa.delay) / fa.duration);
+        const flipRes = evaluateFlipSpin(t);
+        if (flipRes.isPastMidpoint && !fa.swapped) {
+          fa.swapped = true;
+          if (frontMatRef.current) {
+            frontMatRef.current.map = fa.pendingFrontTex;
+            frontMatRef.current.needsUpdate = true;
+          }
+          if (backMatRef.current) {
+            backMatRef.current.map = fa.pendingBackTex;
+            backMatRef.current.needsUpdate = true;
+          }
+        }
+        extraRotY = flipRes.extraRotY;
+        extraY = flipRes.extraY * fa.arc;
+        extraRotZ = flipRes.extraRotZ;
+        flipScale = flipRes.scale;
+        if (t >= 1) {
+          fa.active = false;
+        }
+      }
+    }
+
     g.visible = true;
     const lambda = 14;
     const isPlayableHover = hovered && effectiveHoverStyle === 'playable';
@@ -141,25 +293,27 @@ export function Card3D({
 
     const liftY = isPlayableHover ? 0.26 : isSubtleHover ? 0.1 : 0;
     const liftZ = isPlayableHover ? 0.16 : isSubtleHover ? 0.05 : 0;
-    const targetScale = isPlayableHover ? 1.12 : isSubtleHover ? 1.04 : 1;
+    const targetScale = (isPlayableHover ? 1.12 : isSubtleHover ? 1.04 : 1) * flipScale;
 
     const tx = target.position[0];
-    const ty = target.position[1] + liftY;
+    const ty = target.position[1] + liftY + extraY;
     const tz = target.position[2] + liftZ;
 
     const rx = isPlayableHover ? -0.46 : target.rotation[0];
-    const ry = target.rotation[1];
-    const rz = isPlayableHover ? 0 : target.rotation[2];
+    const ry = target.rotation[1] + extraRotY;
+    const rz = (isPlayableHover ? 0 : target.rotation[2]) + extraRotZ;
 
     g.position.x = THREE.MathUtils.damp(g.position.x, tx, lambda, dt);
-    g.position.y = THREE.MathUtils.damp(g.position.y, ty, lambda, dt);
+    g.position.y = flippingNow ? ty : THREE.MathUtils.damp(g.position.y, ty, lambda, dt);
     g.position.z = THREE.MathUtils.damp(g.position.z, tz, lambda, dt);
 
     g.rotation.x = THREE.MathUtils.damp(g.rotation.x, rx, lambda, dt);
-    g.rotation.y = THREE.MathUtils.damp(g.rotation.y, ry, lambda, dt);
-    g.rotation.z = THREE.MathUtils.damp(g.rotation.z, rz, lambda, dt);
+    g.rotation.y = flippingNow ? ry : THREE.MathUtils.damp(g.rotation.y, ry, lambda, dt);
+    g.rotation.z = flippingNow ? rz : THREE.MathUtils.damp(g.rotation.z, rz, lambda, dt);
 
-    const nextScale = THREE.MathUtils.damp(g.scale.x, targetScale, 16, dt);
+    const nextScale = flippingNow
+      ? targetScale
+      : THREE.MathUtils.damp(g.scale.x, targetScale, 16, dt);
     g.scale.setScalar(nextScale);
   });
 
@@ -190,9 +344,7 @@ export function Card3D({
     onHoverChangeRef.current?.(false);
   };
 
-  const tintColor = dimmed ? '#9ca3af' : '#ffffff';
-  const emissiveColor = highlight ? '#ffd166' : '#000000';
-  const emissiveIntensity = highlight ? (hovered ? 0.42 : 0.22) : 0;
+  const tintColor = dimmed ? '#7c8494' : '#ffffff';
 
   return (
     <group
@@ -201,17 +353,29 @@ export function Card3D({
       onPointerOver={handlePointerOver}
       onPointerOut={handlePointerOut}
     >
+      {/* Crisp behind-card halo for playable cards & draw pile without washing out artwork */}
+      {highlight && (
+        <mesh geometry={haloPlaneGeo} position={[0, 0, -0.005]}>
+          <meshBasicMaterial
+            map={haloTex}
+            color={hovered ? '#ffe066' : '#ffd166'}
+            transparent
+            opacity={hovered ? 0.92 : 0.6}
+            depthWrite={false}
+          />
+        </mesh>
+      )}
       {/* Front face */}
       <mesh geometry={sharedPlaneGeo} position={[0, 0, 0.002]} castShadow>
         <meshStandardMaterial
-          map={frontTex}
+          ref={frontMatRef}
           transparent
           alphaTest={0.5}
           roughness={0.45}
           metalness={0.04}
           color={tintColor}
-          emissive={emissiveColor}
-          emissiveIntensity={emissiveIntensity}
+          emissive="#000000"
+          emissiveIntensity={0}
         />
       </mesh>
       {/* Back face */}
@@ -222,7 +386,7 @@ export function Card3D({
         castShadow
       >
         <meshStandardMaterial
-          map={backTex}
+          ref={backMatRef}
           transparent
           alphaTest={0.5}
           roughness={0.5}

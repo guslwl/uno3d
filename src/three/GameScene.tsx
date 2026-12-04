@@ -1,6 +1,7 @@
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { COLOR_META } from '../game/colors';
 import { useGameStore } from '../state/store';
 import { getTheme } from '../themes';
 import { Hand } from './Hand';
@@ -8,12 +9,14 @@ import { Opponents } from './Opponents';
 import { Piles } from './Piles';
 import { TableEffects } from './TableEffects';
 import { TurnIndicator } from './TurnIndicator';
-import { consumeCameraShake } from './cardOriginRegistry';
+import { consumeCameraPunch, consumeCameraShake } from './cardOriginRegistry';
 
 function ResponsiveCamera() {
   const { camera, size } = useThree();
   const basePosRef = useRef(new THREE.Vector3(0, 6.5, 7));
   const shakeRef = useRef(0);
+  const punchRef = useRef(0);
+  const lastFovRef = useRef(45);
 
   useFrame(({ clock }, rawDelta) => {
     const dt = Math.min(rawDelta, 0.05);
@@ -34,6 +37,21 @@ function ResponsiveCamera() {
     }
     shakeRef.current = THREE.MathUtils.damp(shakeRef.current, 0, 14, dt);
 
+    const punch = consumeCameraPunch();
+    if (punch > 0) {
+      punchRef.current = Math.min(7, Math.max(punchRef.current, punch));
+    }
+    punchRef.current = THREE.MathUtils.damp(punchRef.current, 0, 10, dt);
+
+    if (camera instanceof THREE.PerspectiveCamera) {
+      const nextFov = 45 - punchRef.current;
+      if (Math.abs(nextFov - lastFovRef.current) > 0.01) {
+        camera.fov = nextFov;
+        camera.updateProjectionMatrix();
+        lastFovRef.current = nextFov;
+      }
+    }
+
     const t = clock.getElapsedTime();
     const ox = shakeRef.current > 0.002 ? Math.sin(t * 58) * shakeRef.current : 0;
     const oy = shakeRef.current > 0.002 ? Math.cos(t * 71) * shakeRef.current * 0.7 : 0;
@@ -48,27 +66,58 @@ function ResponsiveCamera() {
 export function GameScene() {
   const screen = useGameStore((s) => s.screen);
   const view = useGameStore((s) => s.view);
+  const pendingEvents = useGameStore((s) => s.pendingEvents);
   const themeId = useGameStore((s) => s.settings.themeId);
+  const darkMode = useGameStore((s) => s.settings.darkMode);
+
+  const [flipTrigger, setFlipTrigger] = useState(0);
+  const lastFlipSeqRef = useRef(0);
+
+  useEffect(() => {
+    let flipped = false;
+    for (const item of pendingEvents) {
+      if (item.seq <= lastFlipSeqRef.current) continue;
+      lastFlipSeqRef.current = item.seq;
+      if (item.event.type === 'flip') {
+        flipped = true;
+      }
+    }
+    if (flipped) {
+      setFlipTrigger((c) => c + 1);
+    }
+  }, [pendingEvents]);
 
   const theme = getTheme(themeId);
   const { Environment, Table } = theme;
+  const flipDarkSide = screen === 'game' && view?.activeSide === 'dark';
+  const activeColorHex =
+    screen === 'game' && view
+      ? view.rules.deckId === 'allWild'
+        ? '#ffd166'
+        : COLOR_META[view.currentColor].hex
+      : undefined;
 
   return (
     <div className="scene-layer">
       <Canvas
         shadows
         dpr={[1, 2]}
+        gl={{ antialias: true, toneMappingExposure: 1.12 }}
         camera={{ position: [0, 6.5, 7], fov: 45, near: 0.1, far: 100 }}
       >
         <ResponsiveCamera />
-        <Environment />
-        <Table />
+        <Environment darkMode={darkMode} flipDarkSide={flipDarkSide} />
+        <Table
+          darkMode={darkMode}
+          flipDarkSide={flipDarkSide}
+          activeColorHex={activeColorHex}
+        />
 
         {screen === 'game' && view && (
           <>
-            <Piles theme={theme} />
-            <Hand theme={theme} />
-            <Opponents theme={theme} />
+            <Piles theme={theme} flipTrigger={flipTrigger} />
+            <Hand theme={theme} flipTrigger={flipTrigger} />
+            <Opponents theme={theme} flipTrigger={flipTrigger} />
             <TurnIndicator />
             <TableEffects />
           </>

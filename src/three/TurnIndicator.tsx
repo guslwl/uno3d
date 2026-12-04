@@ -1,16 +1,9 @@
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import type { Color } from '../game/types';
+import { COLOR_META } from '../game/colors';
 import { useGameStore } from '../state/store';
 import { seatPosition } from './layout';
-
-const COLOR_HEX: Record<Color, string> = {
-  red: '#e63946',
-  yellow: '#f4b400',
-  green: '#2a9d8f',
-  blue: '#277da1',
-};
 
 export function TurnIndicator() {
   const view = useGameStore((s) => s.view);
@@ -26,14 +19,14 @@ export function TurnIndicator() {
   const spinSurgeRef = useRef(0);
   const lastSeqRef = useRef(0);
   const seatInitRef = useRef(false);
-  const currentColorRef = useRef(new THREE.Color(COLOR_HEX.red));
-  const targetColorObj = useMemo(() => new THREE.Color(COLOR_HEX.red), []);
+  const currentColorRef = useRef(new THREE.Color(COLOR_META.red.hex));
+  const targetColorObj = useMemo(() => new THREE.Color(COLOR_META.red.hex), []);
 
   useEffect(() => {
     for (const item of pendingEvents) {
       if (item.seq <= lastSeqRef.current) continue;
       lastSeqRef.current = item.seq;
-      if (item.event.type === 'reverse') {
+      if (item.event.type === 'reverse' || item.event.type === 'flip') {
         spinSurgeRef.current = 4.5;
       }
     }
@@ -42,14 +35,13 @@ export function TurnIndicator() {
   const myIdx = view ? view.players.findIndex((p) => p.id === myId) : -1;
   const turnIdx = view ? view.players.findIndex((p) => p.id === view.turnPlayerId) : -1;
   const total = view?.players.length ?? 1;
-  const relTurn =
-    myIdx === -1 || turnIdx === -1 ? 0 : (turnIdx - myIdx + total) % total;
+  const relTurn = myIdx === -1 || turnIdx === -1 ? 0 : (turnIdx - myIdx + total) % total;
   const [sx, , sz] = seatPosition(relTurn, total, 2.45, 2.05);
 
   useEffect(() => {
     if (view && !seatInitRef.current && seatRingRef.current) {
       seatRingRef.current.position.set(sx, 0.012, sz);
-      currentColorRef.current.set(COLOR_HEX[view.currentColor]);
+      currentColorRef.current.set(COLOR_META[view.currentColor].hex);
       seatInitRef.current = true;
     }
   }, [view, sx, sz]);
@@ -60,7 +52,11 @@ export function TurnIndicator() {
 
     if (!view) return;
 
-    targetColorObj.set(COLOR_HEX[view.currentColor]);
+    if (view.rules.deckId === 'allWild') {
+      targetColorObj.setHSL((t * 0.22) % 1, 0.82, 0.56);
+    } else {
+      targetColorObj.set(COLOR_META[view.currentColor].hex);
+    }
     currentColorRef.current.lerp(targetColorObj, 1 - Math.exp(-9 * dt));
     if (ringMatRef.current) ringMatRef.current.color.copy(currentColorRef.current);
     if (arrowMat0Ref.current) arrowMat0Ref.current.color.copy(currentColorRef.current);
@@ -94,6 +90,7 @@ export function TurnIndicator() {
   if (!view || !myId) return null;
 
   const arrowAngle = view.direction === 1 ? 0 : Math.PI;
+  const initColor = COLOR_META[view.currentColor].hex;
 
   return (
     <group>
@@ -113,7 +110,7 @@ export function TurnIndicator() {
       <group ref={dirRingRef} position={[0, 0.008, -0.18]}>
         <mesh rotation={[-Math.PI / 2, 0, 0]}>
           <ringGeometry args={[1.42, 1.5, 32]} />
-          <meshBasicMaterial ref={ringMatRef} color={COLOR_HEX[view.currentColor]} transparent opacity={0.65} />
+          <meshBasicMaterial ref={ringMatRef} color={initColor} transparent opacity={0.65} />
         </mesh>
         {[0, Math.PI].map((a, idx) => (
           <mesh
@@ -124,7 +121,7 @@ export function TurnIndicator() {
             <coneGeometry args={[0.09, 0.22, 4]} />
             <meshBasicMaterial
               ref={idx === 0 ? arrowMat0Ref : arrowMat1Ref}
-              color={COLOR_HEX[view.currentColor]}
+              color={initColor}
             />
           </mesh>
         ))}

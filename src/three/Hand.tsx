@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { playHoverSfx } from '../audio/sfx';
-import { isWild } from '../game/deck';
+import { needsColorChoice } from '../game/deck';
 import { canPlayNow } from '../game/rules';
 import { useGameStore } from '../state/store';
 import type { Theme } from '../themes/types';
 import { Card3D } from './Card3D';
 import {
   DRAW_FLIGHT_DURATION,
-  computeSequentialDrawDelay,
+  computeAdaptiveDrawDelay,
   computeStaggerDelay,
 } from './animMath';
+import { recordCardOrigin } from './cardOriginRegistry';
 import {
   DRAW_PILE_FACE_DOWN_TRANSFORM,
   handLayout,
@@ -19,6 +20,7 @@ import {
 
 interface HandProps {
   theme: Theme;
+  flipTrigger?: number;
 }
 
 interface SpawnMeta {
@@ -28,13 +30,12 @@ interface SpawnMeta {
   duration: number;
 }
 
-export function Hand({ theme }: HandProps) {
+export function Hand({ theme, flipTrigger = 0 }: HandProps) {
   const view = useGameStore((s) => s.view);
   const myId = useGameStore((s) => s.myId);
   const pendingEvents = useGameStore((s) => s.pendingEvents);
   const sendAction = useGameStore((s) => s.sendAction);
-  const openWildPicker = useGameStore((s) => s.openWildPicker);
-  const openSwapPicker = useGameStore((s) => s.openSwapPicker);
+  const startPendingPlay = useGameStore((s) => s.startPendingPlay);
 
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
 
@@ -55,7 +56,7 @@ export function Hand({ theme }: HandProps) {
     let originFrom: CardTransform = DRAW_PILE_FACE_DOWN_TRANSFORM;
     let arc = 0.82;
     let duration = DRAW_FLIGHT_DURATION;
-    let isDeal = prevIdsRef.current.size === 0;
+    const isDeal = prevIdsRef.current.size === 0;
     let isTransfer = false;
 
     if (view && myId && !isDeal) {
@@ -72,9 +73,7 @@ export function Hand({ theme }: HandProps) {
           swapEv.event.playerId === myId ? swapEv.event.targetId : swapEv.event.playerId;
         const otherIdx = view.players.findIndex((p) => p.id === otherId);
         const relIdx =
-          myIdx !== -1 && otherIdx !== -1
-            ? (otherIdx - myIdx + total) % total
-            : 1;
+          myIdx !== -1 && otherIdx !== -1 ? (otherIdx - myIdx + total) % total : 1;
         originFrom = seatCardSpawn(relIdx, total);
         arc = 0.85;
         duration = 0.48;
@@ -98,7 +97,7 @@ export function Hand({ theme }: HandProps) {
           ? computeStaggerDelay(idx, newlyAdded.length, 0.085, 0.65)
           : isTransfer
             ? computeStaggerDelay(idx, newlyAdded.length, 0.06, 0.4)
-            : computeSequentialDrawDelay(idx, duration);
+            : computeAdaptiveDrawDelay(idx, newlyAdded.length);
         spawnInfoRef.current.set(c.id, {
           from: originFrom,
           delay,
@@ -143,8 +142,12 @@ export function Hand({ theme }: HandProps) {
 
   if (!view || !myId) return null;
 
+  const mePlayer = view.players.find((p) => p.id === myId);
+  if (mePlayer?.eliminated) return null;
+
   const isMyTurn = view.phase === 'playing' && view.turnPlayerId === myId;
   const transforms = handLayout(hand.length, hoveredIdx);
+  const activeOpponents = view.players.filter((p) => p.id !== myId && !p.eliminated);
 
   return (
     <group>
@@ -157,6 +160,10 @@ export function Hand({ theme }: HandProps) {
             currentColor: view.currentColor,
             drawPenalty: view.drawPenalty,
             pendingDrawCardIds: view.pendingDrawCardIds,
+            deckId: view.rules.deckId,
+            drawPenaltyMin: view.drawPenaltyMin,
+            strictStacking: view.rules.strictStacking,
+            pendingRoulette: view.pendingRoulette,
           });
 
         const target = playable
@@ -174,21 +181,51 @@ export function Hand({ theme }: HandProps) {
 
         const handlePlay = () => {
           if (!playable) return;
-          if (isWild(card)) {
-            openWildPicker(card.id);
-          } else if (card.value === '7' && view.rules.sevenSwap && hand.length > 1) {
-            const opponents = view.players.filter((p) => p.id !== myId);
-            if (opponents.length === 1) {
-              sendAction({
-                type: 'play',
-                cardId: card.id,
-                swapTargetId: opponents[0]!.id,
-              });
-            } else {
-              openSwapPicker(card.id);
-            }
+
+          if (card.value === 'discardAll' && card.color !== null) {
+            hand.forEach((c, idx) => {
+              if (c.color === card.color) {
+                const t = transforms[idx];
+                if (t) {
+                  recordCardOrigin(c.id, t);
+                }
+              }
+            });
+          }
+
+          const willWin =
+            hand.length === 1 ||
+            (card.value === 'discardAll' &&
+              card.color !== null &&
+              hand.every((c) => c.color === card.color));
+
+          const needColor = needsColorChoice(card, view.rules.deckId);
+          const targetKind: 'swap' | 'draw2' | null =
+            !willWin &&
+            ((card.value === '7' && view.rules.sevenSwap) || card.value === 'wildSwap')
+              ? 'swap'
+              : !willWin && card.value === 'wildTargetDraw2'
+                ? 'draw2'
+                : null;
+          const needTarget = targetKind !== null && activeOpponents.length > 0;
+          const autoTargetId =
+            needTarget && activeOpponents.length === 1 ? activeOpponents[0]!.id : undefined;
+
+          if (needColor || (needTarget && !autoTargetId)) {
+            startPendingPlay({
+              cardId: card.id,
+              needsColor: needColor,
+              needsTarget: needTarget && !autoTargetId,
+              targetKind,
+              targetPlayerId: autoTargetId,
+            });
           } else {
-            sendAction({ type: 'play', cardId: card.id });
+            sendAction({
+              type: 'play',
+              cardId: card.id,
+              ...(targetKind === 'swap' && autoTargetId ? { swapTargetId: autoTargetId } : {}),
+              ...(autoTargetId ? { targetPlayerId: autoTargetId } : {}),
+            });
           }
         };
 
@@ -202,6 +239,11 @@ export function Hand({ theme }: HandProps) {
             flightDuration={spawnMeta?.duration}
             flightArc={spawnMeta?.arc}
             theme={theme}
+            side={view.activeSide}
+            deckId={view.rules.deckId}
+            flipTrigger={flipTrigger}
+            flipDelay={0.14 + computeStaggerDelay(i, hand.length, 0.045, 0.36)}
+            flipArc={0.44}
             hoverable={playable}
             hoverStyle={playable ? 'playable' : 'subtle'}
             highlight={playable}

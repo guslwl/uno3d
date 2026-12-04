@@ -26,6 +26,15 @@ export function Settings({ open, onClose }: SettingsProps) {
           />
         </label>
 
+        <label className="setting-row">
+          <span>Dark Mode</span>
+          <input
+            type="checkbox"
+            checked={settings.darkMode}
+            onChange={(e) => updateSettings({ darkMode: e.target.checked })}
+          />
+        </label>
+
         <label className="setting-slider">
           <div className="setting-slider-head">
             <span>Music Volume</span>

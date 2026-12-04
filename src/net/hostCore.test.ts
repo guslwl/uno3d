@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PROTOCOL_VERSION } from '../config';
-import { DEFAULT_RULES } from '../game/gameRules';
+import { DEFAULT_RULES, getDeckPresetRules } from '../game/gameRules';
 import { createRng } from '../game/rng';
 import { HostCore, LOCAL_CONN_ID, type HostSnapshot } from './hostCore';
 import type { HostMsg } from './protocol';
@@ -120,19 +120,25 @@ describe('HostCore', () => {
     h.core.onMessage(LOCAL_CONN_ID, {
       type: 'setRules',
       rules: {
+        deckId: 'classic',
         drawMode: 'count',
         drawCount: 99,
         zeroRotate: true,
         sevenSwap: true,
         stacking: true,
+        strictStacking: false,
+        mercyLimit: 0,
       },
     });
     const expectedRules = {
-      drawMode: 'count',
+      deckId: 'classic' as const,
+      drawMode: 'count' as const,
       drawCount: 5,
       zeroRotate: true,
       sevenSwap: true,
       stacking: true,
+      strictStacking: false,
+      mercyLimit: 0,
     };
     expect(h.lastLobbyFor(LOCAL_CONN_ID)?.rules).toEqual(expectedRules);
     expect(h.lastLobbyFor('c1')?.rules).toEqual(expectedRules);
@@ -231,5 +237,47 @@ describe('HostCore', () => {
     expect(h.lastStateFor(LOCAL_CONN_ID)!.view.players.find((p) => p.id === 'p2')?.cardCount).toBe(
       8
     );
+  });
+
+  it('supports deck preset selection and auto-resolves disconnected Color Roulette on tick', () => {
+    const h = makeHarness(21);
+    h.core.localHostJoin('tok-host', 'Host');
+    h.core.onMessage('c1', {
+      type: 'hello',
+      version: PROTOCOL_VERSION,
+      token: 'tok-p2',
+      name: 'Bob',
+    });
+
+    const noMercyRules = getDeckPresetRules('noMercy');
+    h.core.onMessage(LOCAL_CONN_ID, { type: 'setRules', rules: noMercyRules });
+    expect(h.lastLobbyFor('c1')?.rules).toEqual(noMercyRules);
+
+    h.core.onMessage(LOCAL_CONN_ID, { type: 'startGame' });
+    const snap = h.core.snapshot();
+    expect(snap.gameState).not.toBeNull();
+
+    // Inject a pendingRoulette on Bob (p2) and restore into HostCore
+    const gs = snap.gameState!;
+    gs.turn = 1;
+    gs.pendingRoulette = { targetPlayerId: 'p2', playedBy: 'p1' };
+    gs.lastActionAt = 1000;
+    let now = 20_000;
+    const restored = HostCore.restore(
+      { ...snap, gameState: gs },
+      {
+        send: (connId, msg) => h.sent.push({ connId, msg }),
+        rng: createRng(21),
+        now: () => now,
+      }
+    );
+    restored.localHostJoin('tok-host', 'Host');
+    // Bob remains disconnected past 15s grace period
+    now += 16_000;
+    restored.tick(now);
+
+    const hostView = h.lastStateFor(LOCAL_CONN_ID)!.view;
+    expect(hostView.pendingRoulette).toBeNull();
+    expect(hostView.turnPlayerId).toBe('p1');
   });
 });

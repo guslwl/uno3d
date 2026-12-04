@@ -14,6 +14,8 @@ export function Home({ onOpenSettings }: HomeProps) {
 
   const connection = useGameStore((s) => s.connection);
   const error = useGameStore((s) => s.error);
+  const darkMode = useGameStore((s) => s.settings.darkMode);
+  const updateSettings = useGameStore((s) => s.updateSettings);
   const createLobby = useGameStore((s) => s.createLobby);
   const joinByCode = useGameStore((s) => s.joinByCode);
   const clearError = useGameStore((s) => s.clearError);
@@ -43,25 +45,40 @@ export function Home({ onOpenSettings }: HomeProps) {
 
   return (
     <div className="screen-backdrop">
-      <button
-        type="button"
-        className="icon-btn floating-settings-btn"
-        onClick={onOpenSettings}
-        aria-label="Settings"
-        title="Settings"
-      >
-        ⚙
-      </button>
+      <div className="floating-top-controls">
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={() => updateSettings({ darkMode: !darkMode })}
+          aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+          title={darkMode ? 'Light Mode' : 'Dark Mode'}
+        >
+          {darkMode ? '☀' : '🌙'}
+        </button>
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={onOpenSettings}
+          aria-label="Settings"
+          title="Settings"
+        >
+          ⚙
+        </button>
+      </div>
 
       <div className="card-panel home-panel">
-        <div className="brand-badge">3D MULTIPLAYER</div>
-        <h1 className="game-title">
-          <span className="title-u">U</span>
-          <span className="title-n">N</span>
-          <span className="title-o">O</span>
-          <span className="title-3d">3D</span>
-        </h1>
-        <p className="subtitle">Create a table, share the code, and play with friends.</p>
+        <div className="brand-badge">CONSOLE EDITION · 3D MULTIPLAYER</div>
+
+        <div className="uno-hero-emblem" aria-label="UNO 3D">
+          <div className="uno-hero-oval">
+            <h1 className="uno-hero-text">
+              <span className="uno-hero-word">UNO</span>
+              <span className="uno-hero-3d">3D</span>
+            </h1>
+          </div>
+        </div>
+
+        <p className="subtitle">Pick a deck, deal the cards, and rule the table.</p>
 
         {error && (
           <div className="error-banner" role="alert">
@@ -73,7 +90,7 @@ export function Home({ onOpenSettings }: HomeProps) {
         )}
 
         <label className="field-label" htmlFor="player-name">
-          Your Name
+          Player Name
         </label>
         <input
           ref={nameRef}
@@ -94,7 +111,7 @@ export function Home({ onOpenSettings }: HomeProps) {
           onClick={handleCreate}
           disabled={!trimmedName || busy}
         >
-          {busy ? 'Connecting...' : 'Create Lobby'}
+          {busy ? 'Connecting...' : 'Create Table'}
         </button>
 
         <div className="divider">
