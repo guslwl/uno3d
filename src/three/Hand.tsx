@@ -1,46 +1,150 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { playHoverSfx } from '../audio/sfx';
 import { isWild } from '../game/deck';
 import { canPlayNow } from '../game/rules';
 import { useGameStore } from '../state/store';
 import type { Theme } from '../themes/types';
 import { Card3D } from './Card3D';
-import { DRAW_PILE_TRANSFORM, handLayout } from './layout';
+import {
+  DRAW_FLIGHT_DURATION,
+  computeSequentialDrawDelay,
+  computeStaggerDelay,
+} from './animMath';
+import {
+  DRAW_PILE_FACE_DOWN_TRANSFORM,
+  handLayout,
+  seatCardSpawn,
+  type CardTransform,
+} from './layout';
 
 interface HandProps {
   theme: Theme;
 }
 
+interface SpawnMeta {
+  from: CardTransform;
+  delay: number;
+  arc: number;
+  duration: number;
+}
+
 export function Hand({ theme }: HandProps) {
   const view = useGameStore((s) => s.view);
   const myId = useGameStore((s) => s.myId);
+  const pendingEvents = useGameStore((s) => s.pendingEvents);
   const sendAction = useGameStore((s) => s.sendAction);
   const openWildPicker = useGameStore((s) => s.openWildPicker);
   const openSwapPicker = useGameStore((s) => s.openSwapPicker);
 
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+
   const prevIdsRef = useRef<Set<string>>(new Set());
+  const lastSeenSeqRef = useRef(0);
+  const spawnInfoRef = useRef<Map<string, SpawnMeta>>(new Map());
 
   const hand = view?.me.hand ?? [];
   const currentIds = useMemo(() => new Set(hand.map((c) => c.id)), [hand]);
-  const newlyAddedIds = useMemo(() => {
-    const added = new Set<string>();
-    if (prevIdsRef.current.size > 0) {
-      for (const c of hand) {
-        if (!prevIdsRef.current.has(c.id)) {
-          added.add(c.id);
-        }
+
+  useMemo(() => {
+    const newlyAdded = hand.filter((c) => !prevIdsRef.current.has(c.id));
+    if (newlyAdded.length === 0) return;
+
+    const total = view?.players.length ?? 2;
+    const myIdx = view ? view.players.findIndex((p) => p.id === myId) : -1;
+
+    let originFrom: CardTransform = DRAW_PILE_FACE_DOWN_TRANSFORM;
+    let arc = 0.82;
+    let duration = DRAW_FLIGHT_DURATION;
+    let isDeal = prevIdsRef.current.size === 0;
+    let isTransfer = false;
+
+    if (view && myId && !isDeal) {
+      const recent = pendingEvents.filter((item) => item.seq > lastSeenSeqRef.current);
+      const swapEv = recent.find(
+        (item) =>
+          item.event.type === 'swap' &&
+          (item.event.playerId === myId || item.event.targetId === myId)
+      );
+      const rotateEv = recent.find((item) => item.event.type === 'rotate');
+
+      if (swapEv && swapEv.event.type === 'swap') {
+        const otherId =
+          swapEv.event.playerId === myId ? swapEv.event.targetId : swapEv.event.playerId;
+        const otherIdx = view.players.findIndex((p) => p.id === otherId);
+        const relIdx =
+          myIdx !== -1 && otherIdx !== -1
+            ? (otherIdx - myIdx + total) % total
+            : 1;
+        originFrom = seatCardSpawn(relIdx, total);
+        arc = 0.85;
+        duration = 0.48;
+        isTransfer = true;
+      } else if (rotateEv && rotateEv.event.type === 'rotate') {
+        const sourceRelIdx = (-rotateEv.event.direction + total) % total;
+        originFrom = seatCardSpawn(sourceRelIdx, total);
+        arc = 0.85;
+        duration = 0.48;
+        isTransfer = true;
       }
     }
-    return added;
-  }, [hand]);
+
+    if (isDeal) {
+      duration = 0.48;
+    }
+
+    newlyAdded.forEach((c, idx) => {
+      if (!spawnInfoRef.current.has(c.id)) {
+        const delay = isDeal
+          ? computeStaggerDelay(idx, newlyAdded.length, 0.085, 0.65)
+          : isTransfer
+            ? computeStaggerDelay(idx, newlyAdded.length, 0.06, 0.4)
+            : computeSequentialDrawDelay(idx, duration);
+        spawnInfoRef.current.set(c.id, {
+          from: originFrom,
+          delay,
+          arc,
+          duration,
+        });
+      }
+    });
+  }, [hand, pendingEvents, view, myId]);
 
   useEffect(() => {
     prevIdsRef.current = currentIds;
-  }, [currentIds]);
+    for (const key of spawnInfoRef.current.keys()) {
+      if (!currentIds.has(key)) {
+        spawnInfoRef.current.delete(key);
+      }
+    }
+    const latestSeq = pendingEvents[pendingEvents.length - 1]?.seq ?? 0;
+    if (latestSeq > lastSeenSeqRef.current) {
+      lastSeenSeqRef.current = latestSeq;
+    }
+  }, [currentIds, pendingEvents]);
+
+  useEffect(() => {
+    if (hoveredIdx !== null && hoveredIdx >= hand.length) {
+      setHoveredIdx(null);
+    }
+  }, [hoveredIdx, hand.length]);
+
+  const handleHoverFactory = useCallback(
+    (index: number, playable: boolean) => (isHovered: boolean) => {
+      setHoveredIdx((prev) => {
+        if (isHovered) return index;
+        return prev === index ? null : prev;
+      });
+      if (isHovered && playable) {
+        playHoverSfx();
+      }
+    },
+    []
+  );
 
   if (!view || !myId) return null;
 
   const isMyTurn = view.phase === 'playing' && view.turnPlayerId === myId;
-  const transforms = handLayout(hand.length);
+  const transforms = handLayout(hand.length, hoveredIdx);
 
   return (
     <group>
@@ -65,6 +169,8 @@ export function Hand({ theme }: HandProps) {
               rotation: base.rotation,
             }
           : base;
+
+        const spawnMeta = spawnInfoRef.current.get(card.id);
 
         const handlePlay = () => {
           if (!playable) return;
@@ -91,12 +197,17 @@ export function Hand({ theme }: HandProps) {
             key={card.id}
             card={card}
             target={target}
-            spawnFrom={newlyAddedIds.has(card.id) ? DRAW_PILE_TRANSFORM : undefined}
+            spawnFrom={spawnMeta?.from}
+            spawnDelay={spawnMeta?.delay}
+            flightDuration={spawnMeta?.duration}
+            flightArc={spawnMeta?.arc}
             theme={theme}
             hoverable={playable}
+            hoverStyle={playable ? 'playable' : 'subtle'}
             highlight={playable}
             dimmed={isMyTurn && !playable}
             onClick={handlePlay}
+            onHoverChange={handleHoverFactory(i, playable)}
           />
         );
       })}

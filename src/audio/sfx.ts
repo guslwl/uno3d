@@ -1,5 +1,7 @@
 import { getAudioEngine } from './audio';
 
+let lastHoverAt = 0;
+
 function createNoiseBuffer(ctx: AudioContext, durationSec: number): AudioBuffer {
   const length = Math.max(1, Math.floor(ctx.sampleRate * durationSec));
   const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
@@ -73,8 +75,16 @@ export function playCardSfx(): void {
   playTone(150, 0.03, 0.09, 'sine', 0.22, 65);
 }
 
-export function playDrawSfx(): void {
-  playSwish(0.12, 1800, 2600, 0.16);
+export function playDrawSfx(pitchScale = 1): void {
+  const s = Math.max(0.7, Math.min(1.5, pitchScale));
+  playSwish(0.1, 1800 * s, 2600 * s, 0.16);
+}
+
+export function playHoverSfx(): void {
+  const now = performance.now();
+  if (now - lastHoverAt < 55) return;
+  lastHoverAt = now;
+  playSwish(0.035, 2400, 3300, 0.05);
 }
 
 export function playShuffleSfx(): void {
@@ -111,7 +121,9 @@ export function playReverseSfx(): void {
 
 export function playWinSfx(): void {
   const fanfare = [523.25, 659.25, 783.99, 1046.5, 1318.5];
-  fanfare.forEach((n, i) => playTone(n, i * 0.09, i === fanfare.length - 1 ? 0.5 : 0.22, 'triangle', 0.24));
+  fanfare.forEach((n, i) =>
+    playTone(n, i * 0.09, i === fanfare.length - 1 ? 0.5 : 0.22, 'triangle', 0.24)
+  );
 }
 
 export function playErrorSfx(): void {
