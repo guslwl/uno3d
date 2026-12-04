@@ -88,9 +88,6 @@ export function GameHUD({ onOpenSettings }: GameHUDProps) {
 
   const isMyTurn = view.phase === 'playing' && view.turnPlayerId === myId;
   const turnPlayer = view.players.find((p) => p.id === view.turnPlayerId);
-  const mePlayer = view.players.find((p) => p.id === myId);
-  const canCallUno =
-    view.phase === 'playing' && view.me.hand.length <= 2 && !mePlayer?.unoCalled;
   const vulnerablePlayer =
     view.unoVulnerable && view.unoVulnerable !== myId
       ? view.players.find((p) => p.id === view.unoVulnerable)
@@ -225,15 +222,6 @@ export function GameHUD({ onOpenSettings }: GameHUDProps) {
               : `Draw (${view.drawCount})`}
           </button>
         )}
-
-        <button
-          type="button"
-          className={`btn btn-uno ${canCallUno ? 'btn-uno-ready' : ''}`}
-          disabled={!canCallUno}
-          onClick={() => sendAction({ type: 'callUno' })}
-        >
-          UNO!
-        </button>
       </div>
 
       <ColorPicker />

@@ -1,3 +1,4 @@
+import { Html } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
@@ -142,6 +143,9 @@ export function Piles({ theme }: PilesProps) {
 
   if (!view || !myId) return null;
 
+  const mePlayer = view.players.find((p) => p.id === myId);
+  const canCallUno =
+    view.phase === 'playing' && view.me.hand.length <= 2 && !mePlayer?.unoCalled;
   const drawStackCount = Math.min(5, Math.max(1, Math.ceil(view.drawCount / 16)));
 
   const handleDrawClick = () => {
@@ -188,6 +192,26 @@ export function Piles({ theme }: PilesProps) {
           theme={theme}
         />
       ))}
+
+      {/* Stylized UNO call button beside the deck (visible only when needed) */}
+      {canCallUno && (
+        <Html
+          position={[DRAW_PILE_POS[0] - 0.65, 0.22, DRAW_PILE_POS[2] + 0.76]}
+          center
+          distanceFactor={8.5}
+          zIndexRange={[15, 15]}
+        >
+          <button
+            type="button"
+            className="uno-table-btn"
+            onClick={() => sendAction({ type: 'callUno' })}
+            aria-label="Call UNO!"
+          >
+            <span className="uno-table-btn-gloss" aria-hidden="true" />
+            <span className="uno-table-btn-text">UNO</span>
+          </button>
+        </Html>
+      )}
     </group>
   );
 }
