@@ -59,6 +59,7 @@ export interface PendingNineRace {
 export interface PlayerInfo {
   id: string;
   name: string;
+  characterId?: string;
 }
 
 export interface GameState {
@@ -126,6 +127,7 @@ export type GameEvent =
 export interface PlayerViewEntry {
   id: string;
   name: string;
+  characterId: string;
   cardCount: number;
   connected?: boolean;
   unoCalled: boolean;

@@ -7,6 +7,7 @@ import { getTheme } from '../themes';
 import { Hand } from './Hand';
 import { Opponents } from './Opponents';
 import { Piles } from './Piles';
+import { SeatCharacter } from './SeatCharacter';
 import { TableEffects } from './TableEffects';
 import { TurnIndicator } from './TurnIndicator';
 import { consumeCameraPunch, consumeCameraShake } from './cardOriginRegistry';
@@ -66,6 +67,7 @@ function ResponsiveCamera() {
 export function GameScene() {
   const screen = useGameStore((s) => s.screen);
   const view = useGameStore((s) => s.view);
+  const myId = useGameStore((s) => s.myId);
   const pendingEvents = useGameStore((s) => s.pendingEvents);
   const themeId = useGameStore((s) => s.settings.themeId);
   const darkMode = useGameStore((s) => s.settings.darkMode);
@@ -88,6 +90,7 @@ export function GameScene() {
   }, [pendingEvents]);
 
   const theme = getTheme(themeId);
+  const me = view?.players.find((p) => p.id === myId);
   const { Environment, Table } = theme;
   const flipDarkSide = screen === 'game' && view?.activeSide === 'dark';
   const activeColorHex =
@@ -118,6 +121,14 @@ export function GameScene() {
             <Piles theme={theme} flipTrigger={flipTrigger} />
             <Hand theme={theme} flipTrigger={flipTrigger} />
             <Opponents theme={theme} flipTrigger={flipTrigger} />
+            {me && (
+              <SeatCharacter
+                characterId={me.characterId}
+                position={[-2.21, 0.08, 2.53]}
+                scale={0.69}
+                highlighted={view.phase === 'playing' && view.turnPlayerId === me.id && !me.eliminated}
+              />
+            )}
             <TurnIndicator />
             <TableEffects />
           </>

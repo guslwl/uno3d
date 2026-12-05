@@ -4,7 +4,7 @@ import { generateCode, normalizeCode } from './codes';
 import { HostCore, LOCAL_CONN_ID, type HostSnapshot } from './hostCore';
 import { createPeer, formatPeerError } from './peer';
 import type { ClientMsg, HostMsg } from './protocol';
-import { getToken, saveHostSnapshot, saveName, saveSession } from './storage';
+import { getToken, saveCharacterId, saveHostSnapshot, saveName, saveSession } from './storage';
 
 export interface HostHandle {
   code: string;
@@ -15,6 +15,7 @@ export interface HostHandle {
 export interface StartHostingOptions {
   code?: string;
   name: string;
+  characterId: string;
   restore?: HostSnapshot | null;
   onMessage: (msg: HostMsg) => void;
   onStatus: (status: 'connecting' | 'connected' | 'reconnecting' | 'lost') => void;
@@ -25,7 +26,8 @@ export async function startHosting(opts: StartHostingOptions): Promise<HostHandl
   const code = normalizeCode(opts.restore?.code ?? opts.code ?? generateCode());
   const cleanName = opts.name.trim().slice(0, 16) || 'Host';
   saveName(cleanName);
-  saveSession({ role: 'host', code, name: cleanName });
+  saveCharacterId(opts.characterId);
+  saveSession({ role: 'host', code, name: cleanName, characterId: opts.characterId });
 
   const conns = new Map<string, DataConnection>();
   const pendingSend = new Map<string, HostMsg[]>();
@@ -55,7 +57,7 @@ export async function startHosting(opts: StartHostingOptions): Promise<HostHandl
     : new HostCore({ code, send, persist: saveHostSnapshot });
 
   opts.onStatus('connecting');
-  core.localHostJoin(getToken(), cleanName);
+  core.localHostJoin(getToken(), cleanName, opts.characterId);
 
   let peer: Peer | null = null;
   let tickTimer: ReturnType<typeof setInterval> | null = null;

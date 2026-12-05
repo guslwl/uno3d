@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { getCharacter } from '../game/characters';
 import { COLOR_META } from '../game/colors';
 import { getDeckDefinition } from '../game/deck';
 import { describeRules } from '../game/gameRules';
@@ -377,6 +378,7 @@ export function GameHUD({ onOpenSettings }: GameHUDProps) {
               {amEliminated && <span className="seat-tag-out">OUT</span>}
             </div>
             <div className="player-hud-sub">
+              <span>{getCharacter(mePlayer?.characterId).name}</span>
               <span>
                 {mercyLimit > 0
                   ? `${view.me.hand.length} / ${mercyLimit} cards`

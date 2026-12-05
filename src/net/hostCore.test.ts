@@ -54,17 +54,19 @@ function makeHarness(seed = 7) {
 describe('HostCore', () => {
   it('handles hello, roster, startGame, actions, and hides other hands', () => {
     const h = makeHarness(42);
-    h.core.localHostJoin('tok-host', 'Host');
+    h.core.localHostJoin('tok-host', 'Host', 'luna');
     h.core.onConnect('c1');
     h.core.onMessage('c1', {
       type: 'hello',
       version: PROTOCOL_VERSION,
       token: 'tok-p2',
       name: 'Bob',
+      characterId: 'umi',
     });
 
     const latestLobby = h.lastLobbyFor(LOCAL_CONN_ID);
     expect(latestLobby?.players.map((p) => p.name)).toEqual(['Host', 'Bob']);
+    expect(latestLobby?.players.map((p) => p.characterId)).toEqual(['luna', 'umi']);
     expect(latestLobby?.rules).toEqual(DEFAULT_RULES);
     // Tokens are never broadcast
     expect(JSON.stringify(latestLobby)).not.toContain('tok-host');
@@ -81,6 +83,8 @@ describe('HostCore', () => {
     const p2State = h.lastStateFor('c1')!;
     expect(hostState.view.me.hand).toHaveLength(7);
     expect(p2State.view.me.hand).toHaveLength(7);
+    expect(hostState.view.players.map((p) => p.characterId)).toEqual(['luna', 'umi']);
+    expect(p2State.view.players.map((p) => p.characterId)).toEqual(['luna', 'umi']);
 
     // Verify no card id from p2's hand appears anywhere in messages sent to host, and vice versa
     const hostMsgsSerialized = JSON.stringify(h.messagesFor(LOCAL_CONN_ID));
@@ -167,6 +171,7 @@ describe('HostCore', () => {
       version: PROTOCOL_VERSION,
       token: 'tok-p2',
       name: 'Bob',
+      characterId: 'hana',
     });
     h.core.onMessage(LOCAL_CONN_ID, { type: 'startGame' });
 
@@ -205,6 +210,7 @@ describe('HostCore', () => {
     const reconnectedState = h.lastStateFor('c2')!;
     expect(reconnectedState.view.me.hand.map((c) => c.id)).toEqual(originalHand);
     expect(reconnectedState.view.players.find((p) => p.name === 'Bob')?.connected).toBe(true);
+    expect(reconnectedState.view.players.find((p) => p.name === 'Bob')?.characterId).toBe('hana');
   });
 
   it('auto-draws and passes for disconnected player after 15s grace period', () => {

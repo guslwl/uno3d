@@ -1,3 +1,4 @@
+import { getCharacter } from './characters';
 import { isValidColorForSide } from './colors';
 import {
   createDeck,
@@ -66,7 +67,11 @@ export function createGame(
   }
 
   return {
-    players: players.map((p) => ({ id: p.id, name: p.name })),
+    players: players.map((p) => ({
+      id: p.id,
+      name: p.name,
+      characterId: getCharacter(p.characterId).id,
+    })),
     hands,
     drawPile,
     discardPile: [startCard],

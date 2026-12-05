@@ -4,6 +4,7 @@ import { useGameStore } from '../state/store';
 import type { Theme } from '../themes/types';
 import { getAvatarStyle } from '../ui/avatars';
 import { Card3D } from './Card3D';
+import { SeatCharacter } from './SeatCharacter';
 import {
   DRAW_FLIGHT_DURATION,
   computeAdaptiveDrawDelay,
@@ -129,7 +130,14 @@ export function Opponents({ theme, flipTrigger = 0 }: OpponentsProps) {
                 );
               })}
 
-            <Html position={[lx, 1.2, lz]} center distanceFactor={9}>
+            <SeatCharacter
+              characterId={player.characterId}
+              position={[lx, 0.08, lz]}
+              scale={total > 5 ? 0.78 : 0.91}
+              highlighted={isTurn}
+            />
+
+            <Html position={[lx, total > 5 ? 1.69 : 1.93, lz]} center distanceFactor={9}>
               <div
                 className={`seat-tag ${isTurn ? 'seat-tag-turn' : ''} ${
                   player.eliminated ? 'seat-tag-eliminated' : ''

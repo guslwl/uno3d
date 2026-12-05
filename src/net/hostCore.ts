@@ -1,4 +1,5 @@
 import { PROTOCOL_VERSION } from '../config';
+import { getCharacter } from '../game/characters';
 import { DEFAULT_RULES, sanitizeRules, type GameRules } from '../game/gameRules';
 import { cryptoRng, type Rng } from '../game/rng';
 import { applyAction, createGame } from '../game/rules';
@@ -14,6 +15,7 @@ interface HostPlayer {
   id: string;
   token: string;
   name: string;
+  characterId: string;
   connected: boolean;
   connId: string | null;
   disconnectedAt: number | null;
@@ -28,6 +30,7 @@ export interface HostSnapshot {
     id: string;
     token: string;
     name: string;
+    characterId?: string;
   }>;
   gameState: GameState | null;
   nextPlayerNum: number;
@@ -70,7 +73,7 @@ export class HostCore {
     this.now = opts.now ?? (() => Date.now());
   }
 
-  localHostJoin(token: string, name: string): void {
+  localHostJoin(token: string, name: string, characterId?: string): void {
     const cleanName = sanitizeName(name, 'Host');
     let player = this.players.find((p) => p.token === token);
     if (!player) {
@@ -78,6 +81,7 @@ export class HostCore {
         id: this.allocatePlayerId(),
         token,
         name: cleanName,
+        characterId: getCharacter(characterId).id,
         connected: true,
         connId: LOCAL_CONN_ID,
         disconnectedAt: null,
@@ -86,6 +90,7 @@ export class HostCore {
     } else {
       if (this.phase === 'lobby') {
         player.name = cleanName;
+        player.characterId = getCharacter(characterId).id;
       }
       player.connected = true;
       player.connId = LOCAL_CONN_ID;
@@ -267,6 +272,7 @@ export class HostCore {
         id: p.id,
         token: p.token,
         name: p.name,
+        characterId: p.characterId,
       })),
       gameState: this.gameState ? structuredClone(this.gameState) : null,
       nextPlayerNum: this.nextPlayerNum,
@@ -295,6 +301,7 @@ export class HostCore {
       id: p.id,
       token: p.token,
       name: p.name,
+      characterId: getCharacter(p.characterId).id,
       connected: false,
       connId: null,
       disconnectedAt: restoredAt,
@@ -335,6 +342,7 @@ export class HostCore {
         id: this.allocatePlayerId(),
         token: msg.token,
         name: cleanName,
+        characterId: getCharacter(msg.characterId).id,
         connected: true,
         connId,
         disconnectedAt: null,
@@ -346,6 +354,7 @@ export class HostCore {
       }
       if (this.phase === 'lobby') {
         player.name = cleanName;
+        player.characterId = getCharacter(msg.characterId).id;
       }
       player.connected = true;
       player.connId = connId;
@@ -391,7 +400,7 @@ export class HostCore {
     }
 
     this.gameState = createGame(
-      this.players.map((p) => ({ id: p.id, name: p.name })),
+      this.players,
       this.rng,
       this.now(),
       this.rules
@@ -500,6 +509,7 @@ export class HostCore {
     return this.players.map((p) => ({
       id: p.id,
       name: p.name,
+      characterId: p.characterId,
       connected: p.connected,
     }));
   }

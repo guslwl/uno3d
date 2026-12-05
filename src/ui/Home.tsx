@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { extractHashJoinCode, normalizeCode } from '../net/codes';
-import { getSavedName } from '../net/storage';
+import { getSavedCharacterId, getSavedName } from '../net/storage';
 import { useGameStore } from '../state/store';
+import { CharacterPicker } from './CharacterPicker';
 
 interface HomeProps {
   onOpenSettings: () => void;
@@ -10,6 +11,7 @@ interface HomeProps {
 export function Home({ onOpenSettings }: HomeProps) {
   const initialJoin = extractHashJoinCode() ?? '';
   const [name, setName] = useState(() => getSavedName());
+  const [characterId, setCharacterId] = useState(getSavedCharacterId);
   const [codeInput, setCodeInput] = useState(initialJoin);
 
   const connection = useGameStore((s) => s.connection);
@@ -34,17 +36,17 @@ export function Home({ onOpenSettings }: HomeProps) {
 
   const handleCreate = () => {
     if (!trimmedName || busy) return;
-    void createLobby(trimmedName);
+    void createLobby(trimmedName, characterId);
   };
 
   const handleJoin = (e: FormEvent) => {
     e.preventDefault();
     if (!trimmedName || normalizedCode.length < 4 || busy) return;
-    joinByCode(normalizedCode, trimmedName);
+    joinByCode(normalizedCode, trimmedName, characterId);
   };
 
   return (
-    <div className="screen-backdrop">
+    <div className="screen-backdrop home-backdrop">
       <div className="floating-top-controls">
         <button
           type="button"
@@ -104,6 +106,8 @@ export function Home({ onOpenSettings }: HomeProps) {
           disabled={busy}
           autoComplete="nickname"
         />
+
+        <CharacterPicker value={characterId} onChange={setCharacterId} disabled={busy} />
 
         <button
           type="button"

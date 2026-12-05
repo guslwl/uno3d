@@ -1,3 +1,4 @@
+import { getCharacter } from './characters';
 import type { Card, GameState, PlayerView } from './types';
 
 function cloneCard(c: Card): Card {
@@ -28,6 +29,7 @@ export function toPlayerView(
     players: state.players.map((p) => ({
       id: p.id,
       name: p.name,
+      characterId: getCharacter(p.characterId).id,
       cardCount: state.hands[p.id]?.length ?? 0,
       connected: connectedMap ? connectedMap[p.id] ?? false : undefined,
       unoCalled: Boolean(state.unoCalled[p.id]),

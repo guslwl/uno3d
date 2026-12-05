@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { getCharacter } from '../game/characters';
 import { DECK_LIST, getDeckDefinition } from '../game/deck';
 import { describeRules } from '../game/gameRules';
 import { joinLink } from '../net/codes';
@@ -116,6 +117,7 @@ export function Lobby({ onOpenSettings }: LobbyProps) {
                             className={`status-dot ${p.connected ? 'dot-online' : 'dot-offline'}`}
                           />
                           {p.connected ? 'Ready' : 'Offline'}
+                          {' · '}{getCharacter(p.characterId).name}
                           {p.id === lobby.hostId ? ' · Host' : ''}
                         </span>
                       </div>
