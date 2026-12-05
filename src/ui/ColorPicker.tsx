@@ -38,8 +38,9 @@ export function ColorPicker() {
   const isRoulette = Boolean(
     view && myId && view.pendingRoulette && view.pendingRoulette.targetPlayerId === myId
   );
+  const isSwapColor = Boolean(myId && view?.pendingSwapColor?.playerId === myId);
   const isNormalWild = Boolean(pendingPlay && pendingPlay.needsColor && !pendingPlay.chosenColor);
-  const isOpen = isRoulette || isNormalWild;
+  const isOpen = isRoulette || isSwapColor || isNormalWild;
 
   const side = view?.activeSide ?? 'light';
   const colors = colorsForSide(side);
@@ -49,11 +50,13 @@ export function ColorPicker() {
       setHoveredColor(null);
       if (isRoulette) {
         sendAction({ type: 'chooseRouletteColor', color: c });
+      } else if (isSwapColor) {
+        sendAction({ type: 'chooseSwapColor', color: c });
       } else {
         resolvePendingColor(c);
       }
     },
-    [isRoulette, resolvePendingColor, sendAction]
+    [isRoulette, isSwapColor, resolvePendingColor, sendAction]
   );
 
   useEffect(() => {
@@ -66,13 +69,13 @@ export function ColorPicker() {
       else if (e.key === '2' && colors[1]) pickColor(colors[1]);
       else if (e.key === '3' && colors[2]) pickColor(colors[2]);
       else if (e.key === '4' && colors[3]) pickColor(colors[3]);
-      else if (e.key === 'Escape' && !isRoulette) {
+      else if (e.key === 'Escape' && isNormalWild) {
         cancelPendingPlay();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, isRoulette, colors, pickColor, cancelPendingPlay]);
+  }, [isOpen, isNormalWild, colors, pickColor, cancelPendingPlay]);
 
   if (!isOpen) return null;
 
@@ -80,7 +83,7 @@ export function ColorPicker() {
 
   return (
     <div
-      className="modal-overlay"
+      className={isSwapColor ? 'modal-overlay swap-color-overlay' : 'modal-overlay'}
       role="dialog"
       aria-modal="true"
       aria-label={isRoulette ? 'Color Roulette' : 'Choose wild color'}
@@ -167,7 +170,7 @@ export function ColorPicker() {
           </div>
         </div>
 
-        {!isRoulette && (
+        {isNormalWild && (
           <button
             type="button"
             className="btn btn-ghost color-wheel-cancel"

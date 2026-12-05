@@ -161,6 +161,8 @@ function formatEventText(ev: GameEvent, players: { id: string; name: string }[])
     }
     case 'draw':
       return `${nameOf(ev.playerId)} drew ${ev.count} card${ev.count > 1 ? 's' : ''}`;
+    case 'ninePenalty':
+      return `${nameOf(ev.playerId)} clicked last (+${ev.count})`;
     case 'skip':
       return `${nameOf(ev.playerId)} was skipped`;
     case 'skipAll':
@@ -238,8 +240,8 @@ interface GameStore {
   pendingPlay: PendingPlay | null;
   settings: Settings;
 
-  createLobby: (name: string) => Promise<void>;
-  joinByCode: (code: string, name: string) => void;
+  createLobby: (name: string, characterId: string) => Promise<void>;
+  joinByCode: (code: string, name: string, characterId: string) => void;
   autoResume: () => void;
   startGame: () => void;
   rematch: () => void;
@@ -340,6 +342,7 @@ export const useGameStore = create<GameStore>((set, get) => {
 
   const launchHost = async (opts: {
     name: string;
+    characterId: string;
     restore?: HostSnapshot | null;
   }): Promise<boolean> => {
     teardownTransport();
@@ -355,6 +358,7 @@ export const useGameStore = create<GameStore>((set, get) => {
     try {
       const handle = await startHosting({
         name: opts.name,
+        characterId: opts.characterId,
         restore: opts.restore,
         onMessage: handleHostMsg,
         onStatus: (status) => set({ connection: status }),
@@ -381,7 +385,7 @@ export const useGameStore = create<GameStore>((set, get) => {
     }
   };
 
-  const launchClient = (code: string, name: string) => {
+  const launchClient = (code: string, name: string, characterId: string) => {
     teardownTransport();
     set({
       role: 'client',
@@ -396,6 +400,7 @@ export const useGameStore = create<GameStore>((set, get) => {
     clientHandle = joinLobby({
       code,
       name,
+      characterId,
       onMessage: handleHostMsg,
       onStatus: (status) =>
         set((s) => {
@@ -422,17 +427,17 @@ export const useGameStore = create<GameStore>((set, get) => {
     pendingPlay: null,
     settings: initialSettings,
 
-    async createLobby(name) {
+    async createLobby(name, characterId) {
       unlockAudio();
-      const ok = await launchHost({ name });
+      const ok = await launchHost({ name, characterId });
       if (ok && hostHandle) {
         hostHandle.sendLocal({ type: 'setRules', rules: loadSavedRules() });
       }
     },
 
-    joinByCode(code, name) {
+    joinByCode(code, name, characterId) {
       unlockAudio();
-      launchClient(code, name);
+      launchClient(code, name, characterId);
     },
 
     autoResume() {
@@ -441,12 +446,12 @@ export const useGameStore = create<GameStore>((set, get) => {
       if (saved.role === 'host') {
         const snap = loadHostSnapshot(saved.code);
         if (snap) {
-          void launchHost({ name: saved.name, restore: snap });
+          void launchHost({ name: saved.name, characterId: saved.characterId, restore: snap });
         } else {
           clearSession();
         }
       } else if (saved.role === 'client') {
-        launchClient(saved.code, saved.name);
+        launchClient(saved.code, saved.name, saved.characterId);
       }
     },
 
@@ -507,7 +512,7 @@ export const useGameStore = create<GameStore>((set, get) => {
         const saved = getSavedSession();
         if (saved?.role === 'host') {
           const snap = loadHostSnapshot(saved.code);
-          void launchHost({ name: saved.name, restore: snap });
+          void launchHost({ name: saved.name, characterId: saved.characterId, restore: snap });
         }
       }
     },

@@ -1,3 +1,4 @@
+import { getCharacter } from './characters';
 import { isValidColorForSide } from './colors';
 import {
   createDeck,
@@ -66,7 +67,11 @@ export function createGame(
   }
 
   return {
-    players: players.map((p) => ({ id: p.id, name: p.name })),
+    players: players.map((p) => ({
+      id: p.id,
+      name: p.name,
+      characterId: getCharacter(p.characterId).id,
+    })),
     hands,
     drawPile,
     discardPile: [startCard],
@@ -80,6 +85,8 @@ export function createGame(
     drawPenaltyMin: 0,
     pendingDraw: null,
     pendingRoulette: null,
+    pendingSwapColor: null,
+    pendingNineRace: null,
     eliminated: [],
     unoCalled,
     unoVulnerable: null,
@@ -278,6 +285,61 @@ export function applyAction(
 
   if (isEliminated(state, playerId)) {
     return { ok: false, error: 'You have been eliminated' };
+  }
+
+  if (state.pendingNineRace || action.type === 'clickNine') {
+    const race = state.pendingNineRace;
+    if (action.type !== 'clickNine' || action.raceId !== race?.id) {
+      return { ok: false, error: 'A matching 9 Rule challenge is required' };
+    }
+    if (!race.remainingPlayerIds.includes(playerId)) {
+      return { ok: false, error: 'You already clicked for this 9' };
+    }
+
+    const next = structuredClone(state);
+    const remainingPlayerIds = race.remainingPlayerIds.filter((id) => id !== playerId);
+    next.lastActionAt = now;
+    if (remainingPlayerIds.length > 0) {
+      next.pendingNineRace = { ...race, remainingPlayerIds };
+      return { ok: true, state: next, events: [] };
+    }
+
+    const events: GameEvent[] = [];
+    next.pendingNineRace = null;
+    const drawn = drawForPlayer(next, playerId, 2, rng, events);
+    if (next.unoVulnerable === playerId && next.hands[playerId]!.length > 1) {
+      next.unoVulnerable = null;
+    }
+    events.push({ type: 'ninePenalty', playerId, count: drawn.length });
+
+    const mercy = checkMercyElimination(next, playerId, rng, events);
+    if (mercy.gameEnded) return { ok: true, state: next, events };
+
+    const playedBy = next.players[next.turn]!.id;
+    if (next.hands[playedBy]!.length === 0 && !isEliminated(next, playedBy)) {
+      next.phase = 'finished';
+      next.winner = playedBy;
+      events.push({ type: 'win', playerId: playedBy });
+    } else {
+      next.turn = nextActiveSeat(next, next.turn);
+      events.push({ type: 'turn', playerId: next.players[next.turn]!.id });
+    }
+    return { ok: true, state: next, events };
+  }
+
+  if (state.pendingSwapColor || action.type === 'chooseSwapColor') {
+    if (action.type !== 'chooseSwapColor' || state.pendingSwapColor?.playerId !== playerId) {
+      return { ok: false, error: 'Waiting for the Wild Swap color choice' };
+    }
+    if (!isValidColorForSide(action.color, state.activeSide)) {
+      return { ok: false, error: 'Invalid color for current side' };
+    }
+    const next = structuredClone(state);
+    next.pendingSwapColor = null;
+    next.currentColor = action.color;
+    next.turn = nextActiveSeat(next, next.turn);
+    next.lastActionAt = now;
+    return { ok: true, state: next, events: [{ type: 'turn', playerId: next.players[next.turn]!.id }] };
   }
 
   if (action.type === 'callUno') {
@@ -506,16 +568,17 @@ export function applyAction(
       return { ok: false, error: 'Card does not match color or value' };
     }
 
-    const requireColor = needsColorChoice(card, next.rules.deckId);
-    if (requireColor && !isValidColorForSide(action.chosenColor, activeSide)) {
-      return { ok: false, error: 'Must choose a valid color for wild card' };
-    }
-
     const willWin =
       hand.length === 1 ||
       (card.value === 'discardAll' &&
         card.color !== null &&
         hand.every((c) => c.color === card.color));
+
+    const chooseColorAfterSwap = !willWin && next.rules.deckId === 'chaos' && card.value === 'wildSwap';
+    const requireColor = needsColorChoice(card, next.rules.deckId) && !chooseColorAfterSwap;
+    if (requireColor && !isValidColorForSide(action.chosenColor, activeSide)) {
+      return { ok: false, error: 'Must choose a valid color for wild card' };
+    }
 
     const targetId = action.targetPlayerId ?? action.swapTargetId;
     const needsTarget =
@@ -587,7 +650,8 @@ export function applyAction(
       });
     }
 
-    if (hand.length === 0) {
+    const triggersNineRace = next.rules.nineRace && card.value === '9';
+    if (hand.length === 0 && !triggersNineRace) {
       next.phase = 'finished';
       next.winner = playerId;
       events.push({ type: 'win', playerId });
@@ -605,6 +669,10 @@ export function applyAction(
       next.unoCalled[playerId] = false;
       next.unoCalled[swapId] = false;
       events.push({ type: 'swap', playerId, targetId: swapId });
+      if (chooseColorAfterSwap) {
+        next.pendingSwapColor = { playerId };
+        return { ok: true, state: next, events };
+      }
     } else if (next.rules.zeroRotate && card.value === '0') {
       const active = activePlayers(next);
       const newHands: Record<string, Card[]> = {};
@@ -631,6 +699,14 @@ export function applyAction(
       } else if (hand.length > 2) {
         next.unoCalled[playerId] = false;
       }
+    }
+
+    if (triggersNineRace) {
+      next.pendingNineRace = {
+        id: `${card.id}:${now}`,
+        remainingPlayerIds: activePlayers(next).map((p) => p.id),
+      };
+      return { ok: true, state: next, events };
     }
 
     const stackAmt = getStackableDrawAmount(card);

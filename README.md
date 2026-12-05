@@ -71,6 +71,7 @@ In the lobby before starting a match, the host can configure optional house rule
 - **Draw Mode (`Draw N cards` / `Draw until playable`):** Either draw 1–5 cards per Draw action (play one of the newly drawn playable cards or pass), or draw one card at a time until a playable card is found (with the option to still pass).
 - **0 Rule:** Playing a `0` rotates every player's hand to the next seat in the current play direction (unless the `0` wins the game).
 - **7 Rule:** Playing a `7` lets you choose another player to swap hands with (unless the `7` wins the game).
+- **9 Rule:** Playing a `9` pauses the game for all active players, including the player who played it. The last to click the button automatically draws two cards. If the `9` was someone's last card, they win only if their hand is still empty after the challenge.
 - **Stack +2 / +4:** Playing `+2` or `Wild +4` adds to a pending draw penalty and passes the turn to the next player without skipping them yet. The next player may stack any matching `+2` (same color or on another `+2`) or `Wild +4`, or choose to take the accumulated penalty cards and lose their turn.
 
 *(Classic v1 scope still applies: starting discard card is always a number card, no Wild +4 bluff/challenge step, and single-round play.)*

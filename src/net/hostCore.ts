@@ -1,4 +1,5 @@
 import { PROTOCOL_VERSION } from '../config';
+import { getCharacter } from '../game/characters';
 import { DEFAULT_RULES, sanitizeRules, type GameRules } from '../game/gameRules';
 import { cryptoRng, type Rng } from '../game/rng';
 import { applyAction, createGame } from '../game/rules';
@@ -14,6 +15,7 @@ interface HostPlayer {
   id: string;
   token: string;
   name: string;
+  characterId: string;
   connected: boolean;
   connId: string | null;
   disconnectedAt: number | null;
@@ -28,6 +30,7 @@ export interface HostSnapshot {
     id: string;
     token: string;
     name: string;
+    characterId?: string;
   }>;
   gameState: GameState | null;
   nextPlayerNum: number;
@@ -70,7 +73,7 @@ export class HostCore {
     this.now = opts.now ?? (() => Date.now());
   }
 
-  localHostJoin(token: string, name: string): void {
+  localHostJoin(token: string, name: string, characterId?: string): void {
     const cleanName = sanitizeName(name, 'Host');
     let player = this.players.find((p) => p.token === token);
     if (!player) {
@@ -78,6 +81,7 @@ export class HostCore {
         id: this.allocatePlayerId(),
         token,
         name: cleanName,
+        characterId: getCharacter(characterId).id,
         connected: true,
         connId: LOCAL_CONN_ID,
         disconnectedAt: null,
@@ -86,6 +90,7 @@ export class HostCore {
     } else {
       if (this.phase === 'lobby') {
         player.name = cleanName;
+        player.characterId = getCharacter(characterId).id;
       }
       player.connected = true;
       player.connId = LOCAL_CONN_ID;
@@ -161,21 +166,50 @@ export class HostCore {
   }
 
   tick(now = this.now()): void {
-    if (this.phase !== 'game' || !this.gameState || this.gameState.phase !== 'playing') {
+    const state = this.gameState;
+    if (this.phase !== 'game' || !state || state.phase !== 'playing') {
       return;
     }
 
-    if (this.gameState.pendingRoulette) {
-      const rouletteTargetId = this.gameState.pendingRoulette.targetPlayerId;
-      const roulettePlayer = this.players.find((p) => p.id === rouletteTargetId);
-      if (roulettePlayer && !roulettePlayer.connected && roulettePlayer.disconnectedAt !== null) {
-        const graceStart = Math.max(roulettePlayer.disconnectedAt, this.gameState.lastActionAt);
+    const race = state.pendingNineRace;
+    if (race) {
+      // Give every remaining player a chance to reconnect before resolving missed clicks.
+      const allRemainingDisconnected = race.remainingPlayerIds.every((id) => {
+        const player = this.players.find((p) => p.id === id);
+        return player && !player.connected && player.disconnectedAt !== null &&
+          now - player.disconnectedAt >= DISCONNECT_GRACE_MS;
+      });
+      if (allRemainingDisconnected) {
+        let next = state;
+        const events: GameEvent[] = [];
+        for (const id of race.remainingPlayerIds) {
+          const result = applyAction(next, id, { type: 'clickNine', raceId: race.id }, this.rng, now);
+          if (!result.ok) return;
+          next = result.state;
+          events.push(...result.events);
+        }
+        this.gameState = next;
+        this.broadcastState(events);
+        this.save();
+      }
+      return;
+    }
+
+    const colorChooserId =
+      state.pendingSwapColor?.playerId ?? state.pendingRoulette?.targetPlayerId;
+    if (colorChooserId) {
+      const chooser = this.players.find((p) => p.id === colorChooserId);
+      if (chooser && !chooser.connected && chooser.disconnectedAt !== null) {
+        const graceStart = Math.max(chooser.disconnectedAt, state.lastActionAt);
         if (now - graceStart >= DISCONNECT_GRACE_MS) {
-          const fallbackColor = this.gameState.activeSide === 'dark' ? 'pink' : 'red';
+          const fallbackColor = state.activeSide === 'dark' ? 'pink' : 'red';
           const res = applyAction(
-            this.gameState,
-            roulettePlayer.id,
-            { type: 'chooseRouletteColor', color: fallbackColor },
+            state,
+            chooser.id,
+            {
+              type: state.pendingSwapColor ? 'chooseSwapColor' : 'chooseRouletteColor',
+              color: fallbackColor,
+            },
             this.rng,
             now
           );
@@ -189,7 +223,7 @@ export class HostCore {
       return;
     }
 
-    const turnPlayerId = this.gameState.players[this.gameState.turn]?.id;
+    const turnPlayerId = state.players[state.turn]?.id;
     if (!turnPlayerId) return;
 
     const player = this.players.find((p) => p.id === turnPlayerId);
@@ -197,20 +231,20 @@ export class HostCore {
       return;
     }
 
-    const graceStart = Math.max(player.disconnectedAt, this.gameState.lastActionAt);
+    const graceStart = Math.max(player.disconnectedAt, state.lastActionAt);
     if (now - graceStart < DISCONNECT_GRACE_MS) {
       return;
     }
 
     const combinedEvents: GameEvent[] = [];
 
-    if (this.gameState.pendingDraw?.playerId === player.id) {
-      const passRes = applyAction(this.gameState, player.id, { type: 'pass' }, this.rng, now);
+    if (state.pendingDraw?.playerId === player.id) {
+      const passRes = applyAction(state, player.id, { type: 'pass' }, this.rng, now);
       if (!passRes.ok) return;
       this.gameState = passRes.state;
       combinedEvents.push(...passRes.events);
     } else {
-      const drawRes = applyAction(this.gameState, player.id, { type: 'draw' }, this.rng, now);
+      const drawRes = applyAction(state, player.id, { type: 'draw' }, this.rng, now);
       if (!drawRes.ok) return;
       this.gameState = drawRes.state;
       combinedEvents.push(...drawRes.events);
@@ -238,6 +272,7 @@ export class HostCore {
         id: p.id,
         token: p.token,
         name: p.name,
+        characterId: p.characterId,
       })),
       gameState: this.gameState ? structuredClone(this.gameState) : null,
       nextPlayerNum: this.nextPlayerNum,
@@ -257,6 +292,8 @@ export class HostCore {
       core.gameState.drawPenaltyMin ??= 0;
       core.gameState.eliminated ??= [];
       core.gameState.pendingRoulette ??= null;
+      core.gameState.pendingSwapColor ??= null;
+      core.gameState.pendingNineRace ??= null;
       core.gameState.rules = sanitizeRules(core.gameState.rules);
     }
     const restoredAt = core.now();
@@ -264,6 +301,7 @@ export class HostCore {
       id: p.id,
       token: p.token,
       name: p.name,
+      characterId: getCharacter(p.characterId).id,
       connected: false,
       connId: null,
       disconnectedAt: restoredAt,
@@ -304,6 +342,7 @@ export class HostCore {
         id: this.allocatePlayerId(),
         token: msg.token,
         name: cleanName,
+        characterId: getCharacter(msg.characterId).id,
         connected: true,
         connId,
         disconnectedAt: null,
@@ -315,6 +354,7 @@ export class HostCore {
       }
       if (this.phase === 'lobby') {
         player.name = cleanName;
+        player.characterId = getCharacter(msg.characterId).id;
       }
       player.connected = true;
       player.connId = connId;
@@ -360,7 +400,7 @@ export class HostCore {
     }
 
     this.gameState = createGame(
-      this.players.map((p) => ({ id: p.id, name: p.name })),
+      this.players,
       this.rng,
       this.now(),
       this.rules
@@ -469,6 +509,7 @@ export class HostCore {
     return this.players.map((p) => ({
       id: p.id,
       name: p.name,
+      characterId: p.characterId,
       connected: p.connected,
     }));
   }

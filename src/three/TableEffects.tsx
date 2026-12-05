@@ -554,26 +554,8 @@ export function TableEffects() {
       } else if (ev.type === 'swap') {
         const posA = getSeatWorld(ev.playerId);
         const posB = getSeatWorld(ev.targetId);
-        launchProjectile({
-          from: posA,
-          to: posB,
-          hex: '#06b6d4',
-          duration: 0.42,
-          arc: 1.0,
-          impactSparks: 16,
-        });
-        launchProjectile({
-          from: posB,
-          to: posA,
-          hex: '#ffd166',
-          duration: 0.42,
-          arc: 1.0,
-          impactSparks: 16,
-        });
-        spawnSeatRing({ x: posA[0], y: 0.04, z: posA[2], hex: '#06b6d4', duration: 0.55, minScale: 0.5, maxScale: 1.65 });
-        spawnSeatRing({ x: posB[0], y: 0.04, z: posB[2], hex: '#ffd166', duration: 0.55, minScale: 0.5, maxScale: 1.65 });
-      } else if (ev.type === 'rotate') {
-        spawnSeatRing({ x: 0, z: 0, hex: '#ffd166', duration: 0.68, minScale: 1.2, maxScale: 4.5 });
+        spawnSeatRing({ x: posA[0], y: 0.04, z: posA[2], hex: '#06b6d4', duration: 0.55, minScale: 0.5, maxScale: 1.65, delaySec: 0.64 });
+        spawnSeatRing({ x: posB[0], y: 0.04, z: posB[2], hex: '#ffd166', duration: 0.55, minScale: 0.5, maxScale: 1.65, delaySec: 0.64 });
       } else if (ev.type === 'rouletteStart') {
         spawnSeatRing({ x: DISCARD_PILE_POS[0], z: DISCARD_PILE_POS[2], hex: '#a855f7', duration: 0.6, maxScale: 2.3 });
         triggerCameraShake(0.12);

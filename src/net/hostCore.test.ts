@@ -54,17 +54,19 @@ function makeHarness(seed = 7) {
 describe('HostCore', () => {
   it('handles hello, roster, startGame, actions, and hides other hands', () => {
     const h = makeHarness(42);
-    h.core.localHostJoin('tok-host', 'Host');
+    h.core.localHostJoin('tok-host', 'Host', 'luna');
     h.core.onConnect('c1');
     h.core.onMessage('c1', {
       type: 'hello',
       version: PROTOCOL_VERSION,
       token: 'tok-p2',
       name: 'Bob',
+      characterId: 'umi',
     });
 
     const latestLobby = h.lastLobbyFor(LOCAL_CONN_ID);
     expect(latestLobby?.players.map((p) => p.name)).toEqual(['Host', 'Bob']);
+    expect(latestLobby?.players.map((p) => p.characterId)).toEqual(['luna', 'umi']);
     expect(latestLobby?.rules).toEqual(DEFAULT_RULES);
     // Tokens are never broadcast
     expect(JSON.stringify(latestLobby)).not.toContain('tok-host');
@@ -81,6 +83,8 @@ describe('HostCore', () => {
     const p2State = h.lastStateFor('c1')!;
     expect(hostState.view.me.hand).toHaveLength(7);
     expect(p2State.view.me.hand).toHaveLength(7);
+    expect(hostState.view.players.map((p) => p.characterId)).toEqual(['luna', 'umi']);
+    expect(p2State.view.players.map((p) => p.characterId)).toEqual(['luna', 'umi']);
 
     // Verify no card id from p2's hand appears anywhere in messages sent to host, and vice versa
     const hostMsgsSerialized = JSON.stringify(h.messagesFor(LOCAL_CONN_ID));
@@ -125,6 +129,7 @@ describe('HostCore', () => {
         drawCount: 99,
         zeroRotate: true,
         sevenSwap: true,
+        nineRace: true,
         stacking: true,
         strictStacking: false,
         mercyLimit: 0,
@@ -136,6 +141,7 @@ describe('HostCore', () => {
       drawCount: 5,
       zeroRotate: true,
       sevenSwap: true,
+      nineRace: true,
       stacking: true,
       strictStacking: false,
       mercyLimit: 0,
@@ -165,6 +171,7 @@ describe('HostCore', () => {
       version: PROTOCOL_VERSION,
       token: 'tok-p2',
       name: 'Bob',
+      characterId: 'hana',
     });
     h.core.onMessage(LOCAL_CONN_ID, { type: 'startGame' });
 
@@ -203,6 +210,7 @@ describe('HostCore', () => {
     const reconnectedState = h.lastStateFor('c2')!;
     expect(reconnectedState.view.me.hand.map((c) => c.id)).toEqual(originalHand);
     expect(reconnectedState.view.players.find((p) => p.name === 'Bob')?.connected).toBe(true);
+    expect(reconnectedState.view.players.find((p) => p.name === 'Bob')?.characterId).toBe('hana');
   });
 
   it('auto-draws and passes for disconnected player after 15s grace period', () => {
@@ -279,5 +287,39 @@ describe('HostCore', () => {
     const hostView = h.lastStateFor(LOCAL_CONN_ID)!.view;
     expect(hostView.pendingRoulette).toBeNull();
     expect(hostView.turnPlayerId).toBe('p1');
+  });
+
+  it('resumes a saved 9 challenge and penalizes a disconnected last player after the grace period', () => {
+    const h = makeHarness();
+    h.core.localHostJoin('tok-host', 'Host');
+    h.core.onMessage('c1', {
+      type: 'hello',
+      version: PROTOCOL_VERSION,
+      token: 'tok-p2',
+      name: 'Bob',
+    });
+    h.core.onMessage(LOCAL_CONN_ID, { type: 'startGame' });
+
+    const snap = h.core.snapshot();
+    snap.gameState!.rules.nineRace = true;
+    snap.gameState!.pendingNineRace = { id: 'nine:1000', remainingPlayerIds: ['p1', 'p2'] };
+    const restored = HostCore.restore(snap, {
+      send: (connId, msg) => h.sent.push({ connId, msg }),
+      rng: createRng(7),
+      now: () => 1000,
+    });
+    restored.localHostJoin('tok-host', 'Host');
+    restored.onMessage(LOCAL_CONN_ID, {
+      type: 'action',
+      action: { type: 'clickNine', raceId: 'nine:1000' },
+    });
+
+    restored.tick(15_999);
+    expect(h.lastStateFor(LOCAL_CONN_ID)?.view.pendingNineRace?.remainingPlayerIds).toEqual(['p2']);
+    restored.tick(16_000);
+    const result = h.lastStateFor(LOCAL_CONN_ID)!;
+    expect(result.view.pendingNineRace).toBeNull();
+    expect(result.view.players.find((p) => p.id === 'p2')?.cardCount).toBe(9);
+    expect(result.events).toContainEqual({ type: 'ninePenalty', playerId: 'p2', count: 2 });
   });
 });

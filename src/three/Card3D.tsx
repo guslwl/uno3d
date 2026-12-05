@@ -1,11 +1,12 @@
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import type { Card, DeckId, Side } from '../game/types';
 import type { Theme } from '../themes/types';
 import { evaluateCardFlight, evaluateFlipSpin } from './animMath';
 import { recordCardOrigin } from './cardOriginRegistry';
 import { getCardBackTexture, getCardFrontTexture } from './cardTextures';
+import { evaluateHandTransfer, type CardTransfer } from './handTransfers';
 import type { CardTransform } from './layout';
 
 export const CARD_WIDTH = 0.63;
@@ -16,6 +17,7 @@ export type HoverStyle = 'none' | 'subtle' | 'playable';
 interface Card3DProps {
   card: Card | null;
   target: CardTransform;
+  handTransfer?: CardTransfer;
   spawnFrom?: CardTransform;
   spawnDelay?: number;
   flightDuration?: number;
@@ -92,6 +94,7 @@ function getCardHaloTexture(): THREE.CanvasTexture {
 export function Card3D({
   card,
   target,
+  handTransfer,
   spawnFrom,
   spawnDelay = 0,
   flightDuration = 0.42,
@@ -137,6 +140,7 @@ export function Card3D({
     pendingBackTex: backTex,
   });
   const lastFlipTriggerRef = useRef(flipTrigger);
+  const lastTransferSeqRef = useRef(0);
 
   const flightRef = useRef({
     active: Boolean(spawnFrom),
@@ -148,7 +152,27 @@ export function Card3D({
     landPop,
     spinZ: flightSpinZ,
     slam: flightSlam,
+    transfer: undefined as CardTransfer | undefined,
   });
+
+  useLayoutEffect(() => {
+    const g = groupRef.current;
+    if (!g || !handTransfer || handTransfer.seq === lastTransferSeqRef.current) return;
+
+    lastTransferSeqRef.current = handTransfer.seq;
+    Object.assign(flightRef.current, {
+      active: true,
+      elapsed: 0,
+      from: handTransfer.from,
+      delay: handTransfer.delay,
+      duration: handTransfer.duration,
+      transfer: handTransfer,
+    });
+    g.position.set(...handTransfer.from.position);
+    g.rotation.set(...handTransfer.from.rotation);
+    g.scale.setScalar(1);
+    g.visible = true;
+  }, [handTransfer]);
 
   useEffect(() => {
     const g = groupRef.current;
@@ -157,7 +181,7 @@ export function Card3D({
     g.position.set(...f.from.position);
     g.rotation.set(...f.from.rotation);
     g.scale.setScalar(1);
-    g.visible = !f.active || f.delay <= 0;
+    g.visible = Boolean(f.transfer) || !f.active || f.delay <= 0;
 
     if (frontMatRef.current) {
       frontMatRef.current.map = frontTex;
@@ -230,7 +254,7 @@ export function Card3D({
     if (flight.active) {
       flight.elapsed += dt;
       if (flight.elapsed < flight.delay) {
-        g.visible = false;
+        g.visible = Boolean(flight.transfer);
         return;
       }
       g.visible = true;
@@ -238,12 +262,14 @@ export function Card3D({
         1,
         (flight.elapsed - flight.delay) / Math.max(0.05, flight.duration)
       );
-      const res = evaluateCardFlight(flight.from, target, t, {
-        arcHeight: flight.arc,
-        landScalePop: flight.landPop,
-        spinZ: flight.spinZ,
-        slam: flight.slam,
-      });
+      const res = flight.transfer
+        ? { ...evaluateHandTransfer(flight.transfer, target, t), scale: 1 }
+        : evaluateCardFlight(flight.from, target, t, {
+            arcHeight: flight.arc,
+            landScalePop: flight.landPop,
+            spinZ: flight.spinZ,
+            slam: flight.slam,
+          });
       g.position.set(...res.position);
       g.rotation.set(...res.rotation);
       g.scale.setScalar(res.scale);

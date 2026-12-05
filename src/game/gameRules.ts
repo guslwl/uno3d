@@ -8,6 +8,7 @@ export interface GameRules {
   drawCount: number;
   zeroRotate: boolean;
   sevenSwap: boolean;
+  nineRace: boolean;
   stacking: boolean;
   strictStacking: boolean;
   mercyLimit: number;
@@ -19,6 +20,7 @@ export const DEFAULT_RULES: GameRules = {
   drawCount: 1,
   zeroRotate: false,
   sevenSwap: false,
+  nineRace: false,
   stacking: false,
   strictStacking: true,
   mercyLimit: 0,
@@ -33,6 +35,7 @@ export const DECK_PRESETS: Record<DeckId, GameRules> = {
     drawCount: 1,
     zeroRotate: true,
     sevenSwap: true,
+    nineRace: false,
     stacking: true,
     strictStacking: true,
     mercyLimit: 25,
@@ -43,6 +46,7 @@ export const DECK_PRESETS: Record<DeckId, GameRules> = {
     drawCount: 1,
     zeroRotate: false,
     sevenSwap: false,
+    nineRace: false,
     stacking: true,
     strictStacking: true,
     mercyLimit: 0,
@@ -53,6 +57,7 @@ export const DECK_PRESETS: Record<DeckId, GameRules> = {
     drawCount: 1,
     zeroRotate: true,
     sevenSwap: true,
+    nineRace: false,
     stacking: true,
     strictStacking: true,
     mercyLimit: 0,
@@ -90,6 +95,7 @@ export function sanitizeRules(input: unknown): GameRules {
     drawCount,
     zeroRotate: Boolean(raw.zeroRotate),
     sevenSwap: Boolean(raw.sevenSwap),
+    nineRace: Boolean(raw.nineRace),
     stacking: Boolean(raw.stacking),
     strictStacking:
       raw.strictStacking === undefined
@@ -108,6 +114,7 @@ export function describeRules(r: GameRules): string[] {
   }
   if (r.zeroRotate) labels.push('0: rotate hands');
   if (r.sevenSwap) labels.push('7: swap hands');
+  if (r.nineRace) labels.push('9: last to click draws 2');
   if (r.stacking) labels.push(r.strictStacking ? 'Strict stack (≥)' : 'Stack any draw');
   if (r.mercyLimit > 0) labels.push(`Mercy limit: ${r.mercyLimit}`);
   return labels;

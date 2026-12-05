@@ -1,15 +1,18 @@
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { COLOR_META } from '../game/colors';
+import type { PlayerView } from '../game/types';
 import { useGameStore } from '../state/store';
 import { getTheme } from '../themes';
 import { Hand } from './Hand';
 import { Opponents } from './Opponents';
 import { Piles } from './Piles';
+import { SeatCharacter } from './SeatCharacter';
 import { TableEffects } from './TableEffects';
 import { TurnIndicator } from './TurnIndicator';
 import { consumeCameraPunch, consumeCameraShake } from './cardOriginRegistry';
+import { getHandTransfers } from './handTransfers';
 
 function ResponsiveCamera() {
   const { camera, size } = useThree();
@@ -66,12 +69,28 @@ function ResponsiveCamera() {
 export function GameScene() {
   const screen = useGameStore((s) => s.screen);
   const view = useGameStore((s) => s.view);
+  const myId = useGameStore((s) => s.myId);
   const pendingEvents = useGameStore((s) => s.pendingEvents);
   const themeId = useGameStore((s) => s.settings.themeId);
   const darkMode = useGameStore((s) => s.settings.darkMode);
 
   const [flipTrigger, setFlipTrigger] = useState(0);
   const lastFlipSeqRef = useRef(0);
+  const lastTransferEventRef = useRef(0);
+  const previousViewRef = useRef<PlayerView | null>(null);
+  const transfers = useMemo(
+    () => getHandTransfers(
+      previousViewRef.current,
+      view,
+      pendingEvents.filter(({ seq }) => seq > lastTransferEventRef.current)
+    ),
+    [view, pendingEvents]
+  );
+
+  useLayoutEffect(() => {
+    previousViewRef.current = view;
+    lastTransferEventRef.current = pendingEvents.at(-1)?.seq ?? 0;
+  }, [view, pendingEvents]);
 
   useEffect(() => {
     let flipped = false;
@@ -88,6 +107,7 @@ export function GameScene() {
   }, [pendingEvents]);
 
   const theme = getTheme(themeId);
+  const me = view?.players.find((p) => p.id === myId);
   const { Environment, Table } = theme;
   const flipDarkSide = screen === 'game' && view?.activeSide === 'dark';
   const activeColorHex =
@@ -116,8 +136,16 @@ export function GameScene() {
         {screen === 'game' && view && (
           <>
             <Piles theme={theme} flipTrigger={flipTrigger} />
-            <Hand theme={theme} flipTrigger={flipTrigger} />
-            <Opponents theme={theme} flipTrigger={flipTrigger} />
+            <Hand view={view} theme={theme} flipTrigger={flipTrigger} transfer={transfers.get(view.me.id)} />
+            <Opponents view={view} theme={theme} flipTrigger={flipTrigger} transfers={transfers} />
+            {me && (
+              <SeatCharacter
+                characterId={me.characterId}
+                position={[-2.21, 0.08, 2.53]}
+                scale={0.69}
+                highlighted={view.phase === 'playing' && view.turnPlayerId === me.id && !me.eliminated}
+              />
+            )}
             <TurnIndicator />
             <TableEffects />
           </>

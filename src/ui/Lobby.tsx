@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { getCharacter } from '../game/characters';
 import { DECK_LIST, getDeckDefinition } from '../game/deck';
 import { describeRules } from '../game/gameRules';
 import { joinLink } from '../net/codes';
@@ -116,6 +117,7 @@ export function Lobby({ onOpenSettings }: LobbyProps) {
                             className={`status-dot ${p.connected ? 'dot-online' : 'dot-offline'}`}
                           />
                           {p.connected ? 'Ready' : 'Offline'}
+                          {' · '}{getCharacter(p.characterId).name}
                           {p.id === lobby.hostId ? ' · Host' : ''}
                         </span>
                       </div>
@@ -275,6 +277,18 @@ export function Lobby({ onOpenSettings }: LobbyProps) {
                       type="checkbox"
                       checked={rules.sevenSwap}
                       onChange={(e) => updateRules({ sevenSwap: e.target.checked })}
+                    />
+                  </label>
+
+                  <label className="rule-toggle-row">
+                    <div>
+                      <div className="rule-title">9 Rule</div>
+                      <div className="rule-desc">When a 9 is played, the last player to click draws 2</div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={rules.nineRace}
+                      onChange={(e) => updateRules({ nineRace: e.target.checked })}
                     />
                   </label>
 

@@ -3,7 +3,7 @@ import { PEER_PREFIX, PROTOCOL_VERSION } from '../config';
 import { normalizeCode } from './codes';
 import { createPeer, formatPeerError } from './peer';
 import type { ClientMsg, HostMsg } from './protocol';
-import { clearSession, getToken, saveName, saveSession } from './storage';
+import { clearSession, getToken, saveCharacterId, saveName, saveSession } from './storage';
 
 export interface ClientHandle {
   code: string;
@@ -15,6 +15,7 @@ export interface ClientHandle {
 export interface JoinLobbyOptions {
   code: string;
   name: string;
+  characterId: string;
   onMessage: (msg: HostMsg) => void;
   onStatus: (status: 'connecting' | 'connected' | 'reconnecting' | 'lost') => void;
   onError: (message: string) => void;
@@ -28,7 +29,8 @@ export function joinLobby(opts: JoinLobbyOptions): ClientHandle {
   const code = normalizeCode(opts.code);
   const cleanName = opts.name.trim().slice(0, 16) || 'Player';
   saveName(cleanName);
-  saveSession({ role: 'client', code, name: cleanName });
+  saveCharacterId(opts.characterId);
+  saveSession({ role: 'client', code, name: cleanName, characterId: opts.characterId });
 
   let peer: Peer | null = null;
   let conn: DataConnection | null = null;
@@ -141,6 +143,7 @@ export function joinLobby(opts: JoinLobbyOptions): ClientHandle {
           version: PROTOCOL_VERSION,
           token: getToken(),
           name: cleanName,
+          characterId: opts.characterId,
         } satisfies ClientMsg);
       });
 

@@ -1,14 +1,17 @@
+import { getCharacter } from '../game/characters';
 import type { HostSnapshot } from './hostCore';
 
 const TOKEN_KEY = 'uno3d:token';
 const SESSION_KEY = 'uno3d:session';
 const HOST_SNAPSHOT_KEY = 'uno3d:host';
 const NAME_KEY = 'uno3d:name';
+const CHARACTER_KEY = 'uno3d:character';
 
 export interface SavedSession {
   role: 'host' | 'client';
   code: string;
   name: string;
+  characterId: string;
 }
 
 export function getToken(): string {
@@ -33,7 +36,12 @@ export function getSavedSession(): SavedSession | null {
       typeof parsed.code === 'string' &&
       typeof parsed.name === 'string'
     ) {
-      return { role: parsed.role, code: parsed.code, name: parsed.name };
+      return {
+        role: parsed.role,
+        code: parsed.code,
+        name: parsed.name,
+        characterId: getCharacter(parsed.characterId).id,
+      };
     }
     return null;
   } catch {
@@ -79,4 +87,12 @@ export function getSavedName(): string {
 
 export function saveName(name: string): void {
   localStorage.setItem(NAME_KEY, name.trim().slice(0, 16));
+}
+
+export function getSavedCharacterId(): string {
+  return getCharacter(localStorage.getItem(CHARACTER_KEY)).id;
+}
+
+export function saveCharacterId(id: string): void {
+  localStorage.setItem(CHARACTER_KEY, getCharacter(id).id);
 }
