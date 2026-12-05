@@ -1,186 +1,185 @@
 import { useFrame } from '@react-three/fiber';
-import { useRef } from 'react';
-import { CylinderGeometry, Group, SphereGeometry, TorusGeometry } from 'three';
+import { useMemo, useRef } from 'react';
+import { BoxGeometry, Color, CylinderGeometry, SphereGeometry, type BufferGeometry, type Group } from 'three';
 import type { Character } from '../game/characters';
+import { getCharacterFace } from './characterFace';
+import { capGeometry, emblemGeometry, faceGeometry, lockGeometry, ringGeometry, type Point } from './characterGeometry';
 
-type Point = [number, number, number];
+const oval = new SphereGeometry(1, 8, 5);
+const shoe = new BoxGeometry(1, 1, 1);
+const limb = new CylinderGeometry(0.88, 0.7, 2, 6);
+const star = emblemGeometry(5, 0.42);
+const flower = emblemGeometry(5, 0.78);
 
-const sphere = new SphereGeometry(1, 24, 16);
-const skirt = new CylinderGeometry(0.18, 0.29, 0.25, 32);
-const hem = new TorusGeometry(0.282, 0.014, 8, 32);
+const bodice = ringGeometry([
+  [0.52, 0.158, 0.113, -0.112],
+  [0.64, 0.178, 0.125, -0.109],
+  [0.764, 0.219, 0.124, -0.116],
+  [0.839, 0.115, 0.086, -0.074],
+  [0.857, 0, 0, 0],
+], 8);
+const skirt = ringGeometry([
+  [0.287, 0.275, 0.213, -0.205],
+  [0.315, 0.296, 0.223, -0.215],
+  [0.428, 0.239, 0.181, -0.175],
+  [0.565, 0.164, 0.122, -0.116],
+], 16, 0.13);
+const trim = ringGeometry([
+  [0.324, 0.300, 0.225, -0.217],
+  [0.346, 0.289, 0.217, -0.209],
+], 16, 0.13);
 
-interface OvalProps {
-  at: Point;
-  size: Point;
+interface PartProps {
+  geometry?: BufferGeometry;
+  position: Point;
+  scale?: Point;
+  rotation?: Point;
   color: string;
-  tilt?: number;
 }
 
-function Oval({ at, size, color, tilt = 0 }: OvalProps) {
+function Part({ geometry = oval, position, scale, rotation, color }: PartProps) {
   return (
-    <mesh geometry={sphere} position={at} scale={size} rotation-z={tilt}>
-      <meshStandardMaterial color={color} roughness={0.75} />
+    <mesh geometry={geometry} position={position} scale={scale} rotation={rotation}>
+      <meshStandardMaterial color={color} flatShading roughness={0.92} />
     </mesh>
   );
 }
 
-function Bow({ color }: { color: string }) {
+function Bow({ color, center }: { color: string; center: string }) {
   return (
     <>
-      <Oval at={[-0.09, 0, 0]} size={[0.097, 0.057, 0.035]} color={color} tilt={0.3} />
-      <Oval at={[0.09, 0, 0]} size={[0.097, 0.057, 0.035]} color={color} tilt={-0.3} />
-      <Oval at={[0, 0, 0.031]} size={[0.043, 0.047, 0.03]} color={color} />
+      <Part geometry={lockGeometry} position={[-0.055, 0, 0]} scale={[0.058, 0.064, 0.019]} rotation={[0, 0, -1.28]} color={color} />
+      <Part geometry={lockGeometry} position={[0.055, 0, 0]} scale={[0.058, 0.064, 0.019]} rotation={[0, 0, 1.28]} color={color} />
+      <Part geometry={shoe} position={[0, 0, 0.016]} scale={[0.042, 0.051, 0.03]} rotation={[0, 0, 0.14]} color={center} />
     </>
   );
 }
 
-function HeadAccessory({ accessory, accent, hair }: Character) {
-  switch (accessory) {
-    case 'cat':
-      return (
-        <>
-          {[-1, 1].map((side) => (
-            <group key={side} position={[side * 0.26, 1.59, -0.025]} rotation-z={-side * 0.24}>
-              <mesh scale={[0.12, 0.14, 0.09]}>
-                <coneGeometry args={[1, 2, 3]} />
-                <meshStandardMaterial color={hair} />
-              </mesh>
-              <mesh position={[0, 0, 0.068]} scale={[0.071, 0.09, 0.03]}>
-                <coneGeometry args={[1, 2, 3]} />
-                <meshStandardMaterial color={accent} />
-              </mesh>
-            </group>
-          ))}
-        </>
-      );
-    case 'bunny':
-      return (
-        <>
-          {[-1, 1].map((side) => (
-            <group key={side} position={[side * 0.18, 1.73, -0.055]} rotation-z={-side * 0.24}>
-              <Oval at={[0, 0, 0]} size={[0.08, 0.19, 0.058]} color={accent} />
-              <Oval at={[0, 0.018, 0.046]} size={[0.038, 0.125, 0.024]} color="#ee8fae" />
-            </group>
-          ))}
-        </>
-      );
-    case 'bow':
-      return <group position={[-0.26, 1.48, 0.225]} rotation-z={0.36}><Bow color={accent} /></group>;
-    case 'flower':
-    case 'star':
-      return (
-        <group position={[-0.255, 1.45, 0.24]}>
-          {[0, 1, 2, 3, 4].map((petal) => {
-            const angle = petal * Math.PI * 2 / 5;
-            return (
-              <Oval
-                key={petal}
-                at={[Math.sin(angle) * 0.047, Math.cos(angle) * 0.047, 0]}
-                size={accessory === 'star' ? [0.022, 0.06, 0.023] : [0.042, 0.048, 0.025]}
-                tilt={-angle}
-                color={accent}
-              />
-            );
-          })}
-          <Oval at={[0, 0, 0.02]} size={[0.033, 0.032, 0.021]} color="#ffbf5d" />
-        </group>
-      );
+function HeadAccessory({ accessory, accent, hair, hairShadow }: Character & { hairShadow: string }) {
+  if (accessory === 'cat' || accessory === 'bunny') {
+    const isBunny = accessory === 'bunny';
+    return [-1, 1].map((side) => (
+      <group key={side} position={[side * (isBunny ? 0.158 : 0.243), isBunny ? 1.707 : 1.56, -0.044]} rotation-z={-side * (isBunny ? 0.22 : 0.25)}>
+        <Part geometry={lockGeometry} position={[0, 0, 0]} scale={[0.088, isBunny ? 0.216 : 0.139, 0.079]} color={isBunny ? accent : hair} />
+        <Part geometry={lockGeometry} position={[0, 0.023, 0.055]} scale={[0.044, isBunny ? 0.145 : 0.084, 0.029]} color={isBunny ? '#dfa1b2' : accent} />
+      </group>
+    ));
   }
+  return (
+    <group position={[-0.278, 1.465, 0.192]} rotation={[0, -0.35, 0.29]}>
+      {accessory === 'bow' ? (
+        <Bow color={accent} center={hairShadow} />
+      ) : (
+        <>
+          <Part geometry={accessory === 'star' ? star : flower} position={[0, 0, 0.021]} scale={[0.087, 0.087, 0.087]} color={accent} />
+          {accessory === 'flower' && <Part position={[0, 0, 0.026]} scale={[0.029, 0.029, 0.016]} color="#edab45" />}
+        </>
+      )}
+    </group>
+  );
 }
 
-function HairSilhouette({ hair, style, accent }: Character) {
-  switch (style) {
-    case 'twintails':
-      return (
-        <>
-          {[-1, 1].map((side) => (
-            <group key={side} position={[side * 0.34, 1.30, -0.13]} rotation-z={side * 0.23}>
-              <Oval at={[side * 0.055, -0.17, -0.03]} size={[0.146, 0.3, 0.15]} color={hair} />
-              <Oval at={[0, 0.045, 0.035]} size={[0.088, 0.041, 0.087]} color={accent} />
-            </group>
-          ))}
-        </>
-      );
-    case 'bun':
-      return <Oval at={[0.17, 1.60, -0.18]} size={[0.185, 0.18, 0.17]} color={hair} />;
-    case 'ponytail':
-      return (
-        <>
-          <Oval at={[0.28, 1.11, -0.22]} size={[0.16, 0.38, 0.15]} color={hair} tilt={0.44} />
-          <Oval at={[0.16, 1.40, -0.19]} size={[0.1, 0.054, 0.087]} color={accent} tilt={0.44} />
-        </>
-      );
-    case 'long':
-      return <Oval at={[0, 1.06, -0.17]} size={[0.34, 0.45, 0.195]} color={hair} />;
-    case 'bob':
-      return <Oval at={[0, 1.18, -0.1]} size={[0.344, 0.315, 0.243]} color={hair} />;
-  }
+function Hair({ character, shade, highlight }: { character: Character; shade: string; highlight: string }) {
+  const { style, hair, accent } = character;
+  const isSwept = style === 'bob' || style === 'ponytail';
+  const longSide = style === 'long' || style === 'bob';
+  const fringeSide = isSwept ? -1 : 1;
+
+  return (
+    <>
+      <Part geometry={capGeometry} position={[0, 0, 0]} color={hair} />
+      {style === 'bun' && (
+        <Part position={[0.16, 1.575, -0.20]} scale={[0.165, 0.153, 0.153]} rotation={[0, 0, -0.15]} color={shade} />
+      )}
+      {style === 'long' && (
+        <Part geometry={lockGeometry} position={[0, 1.125, -0.18]} scale={[0.314, 0.45, 0.143]} color={shade} />
+      )}
+      {(style === 'twintails' || style === 'ponytail') && (
+        (style === 'twintails' ? [-1, 1] : [1]).map((side) => (
+          <group key={side} position={[side * (style === 'twintails' ? 0.349 : 0.223), 1.224, -0.163]} rotation-z={side * 0.26}>
+            <Part geometry={lockGeometry} position={[0.027 * side, -0.071, 0]} scale={[0.146, style === 'twintails' ? 0.322 : 0.404, 0.117]} color={hair} />
+            <Part geometry={lockGeometry} position={[0.101 * side, -0.1, -0.04]} scale={[0.08, 0.264, 0.083]} color={shade} />
+            <Part position={[0, 0.175, 0.012]} scale={[0.095, 0.041, 0.077]} color={accent} />
+          </group>
+        ))
+      )}
+      {[-1, 1].map((side) => (
+        <Part
+          key={side}
+          geometry={lockGeometry}
+          position={[side * 0.283, longSide ? 1.219 : 1.283, 0.09]}
+          scale={[0.103, longSide ? 0.263 : 0.178, 0.131]}
+          rotation={[0, side * 0.25, side * 0.16]}
+          color={side === fringeSide ? shade : hair}
+        />
+      ))}
+      <Part geometry={lockGeometry} position={[-0.153 * fringeSide, 1.415, 0.206]} scale={[0.121, 0.166, 0.091]} rotation={[0, -0.29 * fringeSide, -0.69 * fringeSide]} color={hair} />
+      <Part geometry={lockGeometry} position={[0.037 * fringeSide, 1.432, 0.244]} scale={[0.151, 0.192, 0.088]} rotation={[0, 0.11 * fringeSide, 0.48 * fringeSide]} color={highlight} />
+      <Part geometry={lockGeometry} position={[0.199 * fringeSide, 1.414, 0.205]} scale={[0.105, 0.162, 0.09]} rotation={[0, 0.27 * fringeSide, 0.37 * fringeSide]} color={hair} />
+    </>
+  );
 }
 
-export function CharacterModel({ character }: { character: Character }) {
+export function CharacterModel({ character, preview = false }: { character: Character; preview?: boolean }) {
   const pose = useRef<Group>(null);
-  const { skin, hair, eyes, outfit, accent } = character;
+  const { skin, hair, outfit, accent, outfitCut } = character;
+  const [hairShadow, hairHighlight, clothShadow] = useMemo(() => [
+    new Color(hair).lerp(new Color('#2f1c41'), 0.24).getStyle(),
+    new Color(hair).lerp(new Color('#ffe5e1'), 0.08).getStyle(),
+    new Color(outfit).lerp(new Color('#38203b'), 0.4).getStyle(),
+  ], [hair, outfit]);
 
   useFrame(({ clock }) => {
     if (!pose.current) return;
     const time = clock.getElapsedTime();
-    pose.current.position.y = Math.sin(time * 2.2) * 0.012;
-    pose.current.rotation.z = Math.sin(time * 1.55) * 0.029;
+    pose.current.position.y = Math.sin(time * 2) * 0.01;
+    pose.current.rotation.z = Math.sin(time * 1.5) * 0.024;
+    if (preview) pose.current.rotation.y = Math.sin(time * 0.9) * 0.24;
   });
 
+  const isJacket = outfitCut === 'jacket';
+  const isSailor = outfitCut === 'sailor';
   return (
     <group ref={pose}>
       {[-1, 1].map((side) => (
         <group key={side}>
-          <Oval at={[side * 0.103, 0.22, 0.005]} size={[0.075, 0.185, 0.08]} color={skin} />
-          <Oval at={[side * 0.103, 0.109, 0.008]} size={[0.077, 0.085, 0.081]} color={accent} />
-          <Oval at={[side * 0.105, 0.052, 0.061]} size={[0.092, 0.06, 0.133]} color={outfit} />
-          <group position={[side * 0.202, 0.682, 0.015]} rotation-z={side * 0.36}>
-            <Oval at={[0, 0, 0]} size={[0.083, 0.11, 0.088]} color={outfit} />
-            <Oval at={[0, -0.138, 0.02]} size={[0.057, 0.105, 0.061]} color={skin} />
-            <Oval at={[0, -0.21, 0.043]} size={[0.067, 0.064, 0.062]} color={skin} />
+          <Part geometry={limb} position={[side * 0.103, 0.24, 0]} scale={[0.065, 0.144, 0.063]} color={skin} />
+          <Part geometry={limb} position={[side * 0.104, 0.144, 0]} scale={[0.069, isJacket ? 0.075 : 0.05, 0.07]} color={isJacket ? clothShadow : accent} />
+          <Part position={[side * 0.104, 0.06, 0.042]} scale={[0.089, 0.062, 0.126]} rotation={[0, side * 0.14, 0]} color={clothShadow} />
+          <Part geometry={shoe} position={[side * 0.104, 0.082, 0.074]} scale={[0.114, 0.022, 0.044]} rotation={[0, side * 0.14, 0]} color={accent} />
+          <group position={[side * 0.203, 0.754, -0.011]} rotation-z={side * 0.29}>
+            <Part geometry={limb} position={[0, -0.102, 0]} scale={[0.057, 0.15, 0.062]} color={skin} />
+            <Part position={[0, -0.251, 0.012]} scale={[0.061, 0.073, 0.06]} color={skin} />
+            <Part geometry={limb} position={[0, isJacket ? -0.103 : -0.041, 0]} scale={[0.09, isJacket ? 0.117 : 0.07, 0.088]} color={isSailor ? accent : outfit} />
+            <Part geometry={limb} position={[0, isJacket ? -0.207 : -0.102, 0]} scale={[0.069, 0.018, 0.07]} color={isSailor ? outfit : accent} />
           </group>
         </group>
       ))}
 
-      <mesh geometry={skirt} position={[0, 0.435, 0]} scale-z={0.76}>
-        <meshStandardMaterial color={outfit} />
-      </mesh>
-      <mesh geometry={hem} position={[0, 0.323, 0]} rotation-x={Math.PI / 2} scale-y={0.76}>
-        <meshStandardMaterial color={accent} />
-      </mesh>
-      <Oval at={[0, 0.63, 0]} size={[0.199, 0.226, 0.146]} color={outfit} />
-      <Oval at={[0, 0.855, 0]} size={[0.091, 0.113, 0.081]} color={skin} />
-      <group position={[0, 0.743, 0.132]} scale={0.54}>
-        <Bow color={accent} />
-      </group>
-      <Oval at={[0, 0.608, 0.145]} size={[0.019, 0.019, 0.013]} color={accent} />
-
-      <HairSilhouette {...character} />
-      <Oval at={[0, 1.263, -0.048]} size={[0.356, 0.369, 0.315]} color={hair} />
-      <Oval at={[0, 1.199, 0.053]} size={[0.31, 0.298, 0.258]} color={skin} />
-      <Oval at={[-0.092, 1.45, 0.177]} size={[0.203, 0.115, 0.131]} color={hair} tilt={0.36} />
-      <Oval at={[0.138, 1.436, 0.164]} size={[0.153, 0.096, 0.144]} color={hair} tilt={-0.58} />
-
+      <Part geometry={skirt} position={[0, 0, 0]} scale={[isJacket ? 0.86 : 1, 1, 1]} color={isJacket ? clothShadow : outfit} />
+      <Part geometry={trim} position={[0, 0, 0]} scale={[isJacket ? 0.86 : 1, 1, 1]} color={accent} />
+      <Part geometry={bodice} position={[0, 0, 0]} color={outfit} />
+      <Part geometry={limb} position={[0, 0.928, 0.004]} scale={[0.096, 0.105, 0.088]} color={skin} />
       {[-1, 1].map((side) => (
-        <group key={side}>
-          <Oval at={[side * 0.289, 1.17, 0.052]} size={[0.051, 0.071, 0.05]} color={skin} />
-          <Oval at={[side * 0.275, 1.335, 0.138]} size={[0.072, 0.176, 0.088]} color={hair} tilt={side * 0.18} />
-          <group position={[side * 0.114, 1.217, 0.284]} rotation-y={side * 0.28}>
-            <Oval at={[0, 0, 0]} size={[0.068, 0.088, 0.018]} color="#30223d" tilt={side * 0.1} />
-            <Oval at={[0, -0.009, 0.013]} size={[0.059, 0.072, 0.014]} color="#fff7fa" />
-            <Oval at={[0, -0.006, 0.024]} size={[0.041, 0.065, 0.014]} color={eyes} />
-            <Oval at={[-0.015, 0.021, 0.036]} size={[0.019, 0.023, 0.008]} color="#ffffff" />
-            <Oval at={[0.017, -0.031, 0.035]} size={[0.009, 0.009, 0.007]} color="#f8e9ff" />
-          </group>
-          <Oval at={[side * 0.183, 1.096, 0.245]} size={[0.045, 0.019, 0.016]} color="#ef8c9b" />
-        </group>
+        <Part
+          key={side}
+          geometry={shoe}
+          position={[side * (outfitCut === 'pinafore' ? 0.106 : 0.068), isJacket ? 0.714 : 0.758, 0.111]}
+          scale={[isSailor ? 0.055 : 0.042, isSailor ? 0.124 : 0.173, 0.042]}
+          rotation={[0, side * 0.18, -side * (isSailor ? 0.6 : 0.19)]}
+          color={accent}
+        />
       ))}
+      <group position={[0, 0.701, 0.15]} scale={0.65}>
+        <Bow color={isSailor ? clothShadow : accent} center={isSailor ? accent : clothShadow} />
+      </group>
+      <Part geometry={shoe} position={[0, 0.551, 0.127]} scale={[0.28, 0.031, 0.03]} color={clothShadow} />
 
-      <Oval at={[0, 1.115, 0.306]} size={[0.02, 0.016, 0.018]} color={skin} />
-      <Oval at={[0, 1.056, 0.281]} size={[0.035, 0.025, 0.018]} color="#8d455d" />
-      <Oval at={[0, 1.048, 0.296]} size={[0.02, 0.01, 0.006]} color="#ffa7b9" />
-      <HeadAccessory {...character} />
+      <mesh geometry={faceGeometry}>
+        <meshStandardMaterial map={getCharacterFace(character)} roughness={0.95} />
+      </mesh>
+      <Hair character={character} shade={hairShadow} highlight={hairHighlight} />
+      <HeadAccessory {...character} hairShadow={hairShadow} />
     </group>
   );
 }
