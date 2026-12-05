@@ -15,7 +15,7 @@ export function getCharacterFace(character: Character, blinking = false): Canvas
   ctx.fillStyle = character.skin;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  const ink = new Color(character.eyes).lerp(new Color('#211328'), 0.83).getStyle();
+  const ink = new Color(character.eyes).lerp(new Color('#36263d'), 0.72).getStyle();
   const lightIris = new Color(character.eyes).lerp(new Color('#ffb8d1'), 0.64).getStyle();
   const darkIris = new Color(character.eyes).lerp(new Color('#211328'), 0.39).getStyle();
 
@@ -46,8 +46,8 @@ export function getCharacterFace(character: Character, blinking = false): Canvas
       polygon(darkIris, [[-5, -7], [3, -8], [6, -5], [6, 6], [3, 10], [-4, 10], [-6, 6], [-6, -4]]);
       polygon(character.eyes, [[-6, 0], [6, 0], [5, 6], [3, 9], [-4, 9], [-6, 6]]);
       polygon(lightIris, [[-5, 6], [5, 5], [3, 9], [-3, 9]]);
-      fill(ink, -3, -6, 5, 11);
-      fill('#ffffff', -5, -5, 4, 5);
+      fill(ink, -3, -6, 5, 10);
+      fill('#fff9fc', -5, -5, 3, 4);
       fill('#ffffff', -4, 0, 2, 1);
       fill('#fff4fc', 3, 4, 2, 2);
       polygon(ink, [[-9, -5], [-5, -10], [3, -11], [7, -9], [10, -11], [8, -6], [8, -3], [5, -7], [-4, -7]]);
