@@ -15,58 +15,45 @@ export function getCharacterFace(character: Character, blinking = false): Canvas
   ctx.fillStyle = character.skin;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  const ink = new Color(character.eyes).lerp(new Color('#36263d'), 0.72).getStyle();
-  const lightIris = new Color(character.eyes).lerp(new Color('#ffb8d1'), 0.38).getStyle();
-  const darkIris = new Color(character.eyes).lerp(new Color('#211328'), 0.31).getStyle();
-  const brow = new Color(character.hair).lerp(new Color(character.skin), 0.39).getStyle();
-  const brightSmile = character.outfitCut === 'pinafore';
-  const softSmile = character.outfitCut === 'jacket';
+  const iris = new Color(character.eyes).lerp(new Color('#34253f'), 0.27).getStyle();
+  const irisLight = new Color(character.eyes).lerp(new Color('#e8b6ce'), 0.43).getStyle();
+  const blush = new Color(character.skin).lerp(new Color('#e96886'), 0.4).getStyle();
+  const smile = new Color(character.skin).lerp(new Color('#82394f'), 0.77).getStyle();
 
-  const fill = (color: string, x: number, y: number, width: number, height: number) => {
-    ctx.fillStyle = color;
-    ctx.fillRect(x, y, width, height);
-  };
-
-  const polygon = (color: string, points: [number, number][]) => {
+  const oval = (color: string, x: number, y: number, rx: number, ry: number) => {
     ctx.fillStyle = color;
     ctx.beginPath();
-    ctx.moveTo(...points[0]!);
-    for (const point of points.slice(1)) ctx.lineTo(...point);
-    ctx.closePath();
+    ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
     ctx.fill();
   };
 
+  ctx.lineCap = 'round';
   for (const side of [-1, 1]) {
-    ctx.save();
-    ctx.translate(64 + side * 11, 47);
-    ctx.scale(side, 1);
+    const x = 64 + side * 10;
+    oval(blush, x + side * 4, 57, 3.7, 2.1);
 
-    const browPeak = brightSmile ? -17 : -15;
-    polygon(brow, [[-5, -14], [1, browPeak], [5, -14], [7, -12], [1, browPeak + 2]]);
     if (blinking) {
-      polygon(ink, [[-8, 1], [-4, -3], [4, -4], [8, -1], [10, -3], [7, 2], [3, -2], [-3, -1]]);
+      ctx.strokeStyle = iris;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(x - 4, 47);
+      ctx.quadraticCurveTo(x, 42, x + 4, 47);
+      ctx.stroke();
     } else {
-      polygon('#f9ecec', [[-8, -4], [-4, -8], [4, -8], [8, -4], [8, 5], [5, 9], [-4, 9], [-8, 5]]);
-      polygon(darkIris, [[-5, -7], [3, -8], [6, -5], [6, 6], [3, 10], [-4, 10], [-6, 6], [-6, -4]]);
-      polygon(character.eyes, [[-6, 0], [6, 0], [5, 6], [3, 9], [-4, 9], [-6, 6]]);
-      polygon(lightIris, [[-5, 6], [5, 5], [3, 9], [-3, 9]]);
-      fill(ink, -3, -6, 5, 10);
-      fill('#fff8f6', side === -1 ? 2 : -4, -5, 3, 3);
-      polygon(ink, [[-8, -4], [-5, -8], [-1, -10], [4, -10], [8, -7], [9, -8], [8, -4], [4, -7], [-1, -8], [-5, -7]]);
+      // Colored dots keep the eyes readable at table scale without a bright white rim.
+      oval(iris, x, 46, 4.7, 7.2);
+      oval(irisLight, x + 0.6, 50, 2.1, 1.5);
+      oval('#fff6ef', x - 1.25, 43, 1.55, 1.85);
     }
-
-    ctx.globalAlpha = 0.52;
-    fill('#ea6789', 3, 13, 8, 2);
-    ctx.globalAlpha = 0.8;
-    for (let i = 0; i < 3; i++) fill('#f1869c', 4 + i * 2, 12 + (i % 2), 1, 4);
-    ctx.restore();
   }
 
-  ctx.globalAlpha = 0.52;
-  fill('#b36870', 63, 59, 2, 1);
-  ctx.globalAlpha = 1;
-  const mouthEdge = softSmile ? 61 : 59;
-  polygon('#995461', [[mouthEdge, 64], [64, 65], [128 - mouthEdge, 64], [66, 67 + Number(brightSmile)], [62, 67 + Number(brightSmile)]]);
+  const smileWidth = character.outfitCut === 'pinafore' ? 3.8 : 2.7;
+  ctx.strokeStyle = smile;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(64 - smileWidth, 61);
+  ctx.quadraticCurveTo(64, 65, 64 + smileWidth, 61);
+  ctx.stroke();
 
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
