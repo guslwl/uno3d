@@ -1,3 +1,6 @@
+import { ALL_COLORS } from '../game/colors';
+import type { Card } from '../game/types';
+
 export interface CardTransform {
   position: [number, number, number];
   rotation: [number, number, number];
@@ -52,16 +55,34 @@ export function seatCardSpawn(relIndex: number, totalPlayers: number): CardTrans
   };
 }
 
-export function handLayout(count: number, hoveredIndex: number | null = null): CardTransform[] {
+export function sortHand(hand: readonly Card[]): Card[] {
+  const colorOrder = [...ALL_COLORS, null];
+  const valueOrder = (card: Card) => Number.isNaN(Number(card.value)) ? 10 : Number(card.value);
+  return [...hand].sort(
+    (a, b) => colorOrder.indexOf(a.color) - colorOrder.indexOf(b.color) ||
+      valueOrder(a) - valueOrder(b)
+  );
+}
+
+export function handLayout(hand: readonly Card[], hoveredIndex: number | null = null): CardTransform[] {
+  const count = hand.length;
   if (count <= 0) return [];
-  const step = Math.min(0.46, 3.6 / Math.max(1, count));
-  const mid = (count - 1) / 2;
+  const groupGap = 0.16 * Math.min(1, Math.max(0, (20 - count) / 8));
+  const positions = [0];
+  let groupsCrossed = 0;
+  for (let i = 1; i < count; i++) {
+    if (hand[i]!.color !== hand[i - 1]!.color) groupsCrossed++;
+    positions.push(groupsCrossed * groupGap);
+  }
+  const gapWidth = groupsCrossed * groupGap;
+  const step = Math.min(0.46, (3.6 - gapWidth) / count);
+  const halfWidth = ((count - 1) * step + gapWidth) / 2;
   const partAmount = Math.min(0.24, step * 0.55);
   const transforms: CardTransform[] = [];
 
   for (let i = 0; i < count; i++) {
-    const offset = i - mid;
-    const norm = mid > 0 ? offset / mid : 0;
+    const offset = i * step + positions[i]! - halfWidth;
+    const norm = halfWidth > 0 ? offset / halfWidth : 0;
     let partShift = 0;
     if (hoveredIndex !== null && i !== hoveredIndex) {
       const dist = Math.abs(i - hoveredIndex);
@@ -69,7 +90,7 @@ export function handLayout(count: number, hoveredIndex: number | null = null): C
       partShift = dir * partAmount * (1 / (1 + (dist - 1) * 0.65));
     }
 
-    const x = offset * step + partShift;
+    const x = offset + partShift;
     const y = 0.96 - Math.abs(norm) * 0.14;
     const z = 2.48 + i * 0.008 + Math.abs(norm) * 0.04;
     const rotX = -0.66;

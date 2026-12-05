@@ -15,6 +15,7 @@ import {
   DRAW_PILE_FACE_DOWN_TRANSFORM,
   handLayout,
   seatCardSpawn,
+  sortHand,
   type CardTransform,
 } from './layout';
 
@@ -37,13 +38,13 @@ export function Hand({ theme, flipTrigger = 0 }: HandProps) {
   const sendAction = useGameStore((s) => s.sendAction);
   const startPendingPlay = useGameStore((s) => s.startPendingPlay);
 
-  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
 
   const prevIdsRef = useRef<Set<string>>(new Set());
   const lastSeenSeqRef = useRef(0);
   const spawnInfoRef = useRef<Map<string, SpawnMeta>>(new Map());
 
-  const hand = view?.me.hand ?? [];
+  const hand = useMemo(() => sortHand(view?.me.hand ?? []), [view?.me.hand]);
   const currentIds = useMemo(() => new Set(hand.map((c) => c.id)), [hand]);
 
   useMemo(() => {
@@ -122,16 +123,16 @@ export function Hand({ theme, flipTrigger = 0 }: HandProps) {
   }, [currentIds, pendingEvents]);
 
   useEffect(() => {
-    if (hoveredIdx !== null && hoveredIdx >= hand.length) {
-      setHoveredIdx(null);
+    if (hoveredId !== null && !currentIds.has(hoveredId)) {
+      setHoveredId(null);
     }
-  }, [hoveredIdx, hand.length]);
+  }, [hoveredId, currentIds]);
 
   const handleHoverFactory = useCallback(
-    (index: number, playable: boolean) => (isHovered: boolean) => {
-      setHoveredIdx((prev) => {
-        if (isHovered) return index;
-        return prev === index ? null : prev;
+    (id: string, playable: boolean) => (isHovered: boolean) => {
+      setHoveredId((prev) => {
+        if (isHovered) return id;
+        return prev === id ? null : prev;
       });
       if (isHovered && playable) {
         playHoverSfx();
@@ -146,7 +147,8 @@ export function Hand({ theme, flipTrigger = 0 }: HandProps) {
   if (mePlayer?.eliminated) return null;
 
   const isMyTurn = view.phase === 'playing' && view.turnPlayerId === myId;
-  const transforms = handLayout(hand.length, hoveredIdx);
+  const hoveredIndex = hand.findIndex((card) => card.id === hoveredId);
+  const transforms = handLayout(hand, hoveredIndex === -1 ? null : hoveredIndex);
   const activeOpponents = view.players.filter((p) => p.id !== myId && !p.eliminated);
 
   return (
@@ -249,7 +251,7 @@ export function Hand({ theme, flipTrigger = 0 }: HandProps) {
             highlight={playable}
             dimmed={isMyTurn && !playable}
             onClick={handlePlay}
-            onHoverChange={handleHoverFactory(i, playable)}
+            onHoverChange={handleHoverFactory(card.id, playable)}
           />
         );
       })}
