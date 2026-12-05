@@ -24,7 +24,7 @@ export function CharacterPicker({ value, onChange, disabled }: CharacterPickerPr
             <Canvas
               orthographic
               dpr={[1, 1.5]}
-              camera={{ position: [1.35, 0.95, 5], zoom: 62, near: 0.1, far: 20 }}
+              camera={{ position: [1.05, 0.62, 5], zoom: 65, near: 0.1, far: 20 }}
             >
               <ambientLight intensity={1.4} />
               <directionalLight position={[2, 4, 5]} intensity={2.4} color="#fff0ee" />

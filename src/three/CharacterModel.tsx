@@ -107,15 +107,15 @@ function Hair({ character, shade, highlight }: { character: Character; shade: st
         <Part
           key={side}
           geometry={lockGeometry}
-          position={[side * 0.283, longSide ? 1.219 : 1.283, 0.09]}
+          position={[side * 0.297, longSide ? 1.227 : 1.291, 0.08]}
           scale={[0.103, longSide ? 0.263 : 0.178, 0.131]}
           rotation={[0, side * 0.25, side * 0.16]}
           color={side === fringeSide ? shade : hair}
         />
       ))}
-      <Part geometry={lockGeometry} position={[-0.153 * fringeSide, 1.415, 0.206]} scale={[0.121, 0.166, 0.091]} rotation={[0, -0.29 * fringeSide, -0.69 * fringeSide]} color={hair} />
-      <Part geometry={lockGeometry} position={[0.018 * fringeSide, 1.443, 0.253]} scale={[0.12, 0.189, 0.081]} rotation={[0, 0.11 * fringeSide, 0.3 * fringeSide]} color={highlight} />
-      <Part geometry={lockGeometry} position={[0.199 * fringeSide, 1.414, 0.205]} scale={[0.105, 0.162, 0.09]} rotation={[0, 0.27 * fringeSide, 0.37 * fringeSide]} color={hair} />
+      <Part geometry={lockGeometry} position={[-0.153 * fringeSide, 1.441, 0.206]} scale={[0.121, 0.151, 0.091]} rotation={[0, -0.29 * fringeSide, -0.69 * fringeSide]} color={hair} />
+      <Part geometry={lockGeometry} position={[0.018 * fringeSide, 1.472, 0.247]} scale={[0.12, 0.166, 0.081]} rotation={[0, 0.11 * fringeSide, 0.3 * fringeSide]} color={highlight} />
+      <Part geometry={lockGeometry} position={[0.199 * fringeSide, 1.437, 0.205]} scale={[0.105, 0.151, 0.09]} rotation={[0, 0.27 * fringeSide, 0.37 * fringeSide]} color={hair} />
     </>
   );
 }
@@ -182,12 +182,14 @@ export function CharacterModel({ character, preview = false }: { character: Char
       </group>
       <Part geometry={shoe} position={[0, 0.551, 0.127]} scale={[0.28, 0.031, 0.03]} color={clothShadow} />
 
-      <group position={[0, -0.113, 0]} scale={[1.055, 1.015, 1]}>
-        <mesh geometry={faceGeometry}>
-          <meshStandardMaterial ref={faceMaterial} map={face} roughness={0.95} />
-        </mesh>
-        <Hair character={character} shade={hairShadow} highlight={hairHighlight} />
-        <HeadAccessory {...character} hairShadow={hairShadow} />
+      <group position={[0, 0.9, 0]} rotation-x={preview ? 0 : -0.19}>
+        <group position={[0, -1.013, 0]} scale={[1.055, 1.015, 1]}>
+          <mesh geometry={faceGeometry}>
+            <meshStandardMaterial ref={faceMaterial} map={face} roughness={0.95} />
+          </mesh>
+          <Hair character={character} shade={hairShadow} highlight={hairHighlight} />
+          <HeadAccessory {...character} hairShadow={hairShadow} />
+        </group>
       </group>
     </group>
   );

@@ -16,8 +16,11 @@ export function getCharacterFace(character: Character, blinking = false): Canvas
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
   const ink = new Color(character.eyes).lerp(new Color('#36263d'), 0.72).getStyle();
-  const lightIris = new Color(character.eyes).lerp(new Color('#ffb8d1'), 0.64).getStyle();
-  const darkIris = new Color(character.eyes).lerp(new Color('#211328'), 0.39).getStyle();
+  const lightIris = new Color(character.eyes).lerp(new Color('#ffb8d1'), 0.38).getStyle();
+  const darkIris = new Color(character.eyes).lerp(new Color('#211328'), 0.31).getStyle();
+  const brow = new Color(character.hair).lerp(new Color(character.skin), 0.39).getStyle();
+  const brightSmile = character.outfitCut === 'pinafore';
+  const softSmile = character.outfitCut === 'jacket';
 
   const fill = (color: string, x: number, y: number, width: number, height: number) => {
     ctx.fillStyle = color;
@@ -38,20 +41,18 @@ export function getCharacterFace(character: Character, blinking = false): Canvas
     ctx.translate(64 + side * 11, 47);
     ctx.scale(side, 1);
 
-    polygon(darkIris, [[-6, -15], [0, -16], [5, -15], [7, -13], [0, -14], [-6, -13]]);
+    const browPeak = brightSmile ? -17 : -15;
+    polygon(brow, [[-5, -14], [1, browPeak], [5, -14], [7, -12], [1, browPeak + 2]]);
     if (blinking) {
       polygon(ink, [[-8, 1], [-4, -3], [4, -4], [8, -1], [10, -3], [7, 2], [3, -2], [-3, -1]]);
     } else {
-      polygon('#fff8fa', [[-8, -5], [-4, -9], [4, -9], [8, -5], [8, 5], [5, 10], [-4, 10], [-8, 5]]);
+      polygon('#f9ecec', [[-8, -4], [-4, -8], [4, -8], [8, -4], [8, 5], [5, 9], [-4, 9], [-8, 5]]);
       polygon(darkIris, [[-5, -7], [3, -8], [6, -5], [6, 6], [3, 10], [-4, 10], [-6, 6], [-6, -4]]);
       polygon(character.eyes, [[-6, 0], [6, 0], [5, 6], [3, 9], [-4, 9], [-6, 6]]);
       polygon(lightIris, [[-5, 6], [5, 5], [3, 9], [-3, 9]]);
       fill(ink, -3, -6, 5, 10);
-      fill('#fff9fc', -5, -5, 3, 4);
-      fill('#ffffff', -4, 0, 2, 1);
-      fill('#fff4fc', 3, 4, 2, 2);
-      polygon(ink, [[-9, -5], [-5, -10], [3, -11], [7, -9], [10, -11], [8, -6], [8, -3], [5, -7], [-4, -7]]);
-      fill(darkIris, 5, 8, 2, 1);
+      fill('#fff8f6', side === -1 ? 2 : -4, -5, 3, 3);
+      polygon(ink, [[-8, -4], [-5, -8], [-1, -10], [4, -10], [8, -7], [9, -8], [8, -4], [4, -7], [-1, -8], [-5, -7]]);
     }
 
     ctx.globalAlpha = 0.52;
@@ -64,7 +65,8 @@ export function getCharacterFace(character: Character, blinking = false): Canvas
   ctx.globalAlpha = 0.52;
   fill('#b36870', 63, 59, 2, 1);
   ctx.globalAlpha = 1;
-  polygon('#995461', [[60, 64], [63, 65], [66, 65], [68, 63], [67, 66], [63, 67]]);
+  const mouthEdge = softSmile ? 61 : 59;
+  polygon('#995461', [[mouthEdge, 64], [64, 65], [128 - mouthEdge, 64], [66, 67 + Number(brightSmile)], [62, 67 + Number(brightSmile)]]);
 
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
