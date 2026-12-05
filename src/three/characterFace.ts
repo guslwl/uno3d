@@ -64,8 +64,7 @@ export function getCharacterFace(character: Character, blinking = false): Canvas
   ctx.globalAlpha = 0.52;
   fill('#b36870', 63, 59, 2, 1);
   ctx.globalAlpha = 1;
-  polygon('#804451', [[59, 64], [62, 65], [66, 65], [69, 63], [67, 68], [62, 69]]);
-  fill('#f1a1ad', 63, 67, 4, 1);
+  polygon('#995461', [[60, 64], [63, 65], [66, 65], [68, 63], [67, 66], [63, 67]]);
 
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;

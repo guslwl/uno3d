@@ -166,7 +166,7 @@ export function CharacterModel({ character, preview = false }: { character: Char
       <Part geometry={skirt} position={[0, 0, 0]} scale={[isJacket ? 0.86 : 1, 1, 1]} color={isJacket ? clothShadow : outfit} />
       <Part geometry={trim} position={[0, 0, 0]} scale={[isJacket ? 0.86 : 1, 1, 1]} color={accent} />
       <Part geometry={bodice} position={[0, 0, 0]} color={outfit} />
-      <Part geometry={limb} position={[0, 0.928, 0.004]} scale={[0.096, 0.105, 0.088]} color={skin} />
+      <Part geometry={limb} position={[0, 0.875, 0.004]} scale={[0.096, 0.053, 0.088]} color={skin} />
       {[-1, 1].map((side) => (
         <Part
           key={side}
@@ -182,7 +182,7 @@ export function CharacterModel({ character, preview = false }: { character: Char
       </group>
       <Part geometry={shoe} position={[0, 0.551, 0.127]} scale={[0.28, 0.031, 0.03]} color={clothShadow} />
 
-      <group position={[0, -0.003, 0]} scale={[1.055, 1.015, 1]}>
+      <group position={[0, -0.113, 0]} scale={[1.055, 1.015, 1]}>
         <mesh geometry={faceGeometry}>
           <meshStandardMaterial ref={faceMaterial} map={face} roughness={0.95} />
         </mesh>
