@@ -8,6 +8,7 @@ export interface CardTransform {
 
 export const DRAW_PILE_POS: [number, number, number] = [-0.72, 0.04, -0.18];
 export const DISCARD_PILE_POS: [number, number, number] = [0.68, 0.02, -0.18];
+export const LOCAL_HAND_CENTER: [number, number, number] = [0, 0.96, 2.48];
 
 export const DRAW_PILE_TRANSFORM: CardTransform = {
   position: DRAW_PILE_POS,
@@ -91,8 +92,8 @@ export function handLayout(hand: readonly Card[], hoveredIndex: number | null = 
     }
 
     const x = offset + partShift;
-    const y = 0.96 - Math.abs(norm) * 0.14;
-    const z = 2.48 + i * 0.008 + Math.abs(norm) * 0.04;
+    const y = LOCAL_HAND_CENTER[1] - Math.abs(norm) * 0.14;
+    const z = LOCAL_HAND_CENTER[2] + i * 0.008 + Math.abs(norm) * 0.04;
     const rotX = -0.66;
     const rotZ = -norm * 0.16;
     transforms.push({
@@ -104,13 +105,18 @@ export function handLayout(hand: readonly Card[], hoveredIndex: number | null = 
   return transforms;
 }
 
+export function opponentHandCenter(relIndex: number, totalPlayers: number): [number, number, number] {
+  const [x, , z] = seatPosition(relIndex, totalPlayers, 2.42, 2.02);
+  return [x, 0.58, z];
+}
+
 export function opponentHandLayout(
   relIndex: number,
   totalPlayers: number,
   count: number
 ): CardTransform[] {
   if (count <= 0) return [];
-  const [cx, , cz] = seatPosition(relIndex, totalPlayers, 2.42, 2.02);
+  const [cx, cy, cz] = opponentHandCenter(relIndex, totalPlayers);
   const angle = seatAngle(relIndex, totalPlayers);
   // Tangent vector along table perimeter
   const tx = -Math.sin(angle);
@@ -124,7 +130,7 @@ export function opponentHandLayout(
     const offset = i - mid;
     const x = cx + tx * offset * step;
     const z = cz + tz * offset * step;
-    const y = 0.58 + i * 0.003;
+    const y = cy + i * 0.003;
     const yaw = -angle + Math.PI / 2;
     transforms.push({
       position: [x, y, z],

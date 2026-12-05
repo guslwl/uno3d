@@ -66,6 +66,7 @@ export interface GameState {
   players: PlayerInfo[];
   hands: Record<string, Card[]>;
   drawPile: Card[];
+  nextDeckSerial?: number;
   discardPile: Card[];
   currentColor: Color;
   activeSide: Side;
@@ -84,6 +85,7 @@ export interface GameState {
   unoVulnerable: string | null;
   winner: string | null;
   lastActionAt: number;
+  turnDeadlineAt?: number | null;
 }
 
 export type Action =
@@ -118,6 +120,7 @@ export type GameEvent =
   | { type: 'rouletteResult'; playerId: string; color: Color; count: number }
   | { type: 'targetDraw'; playerId: string; targetId: string; count: number }
   | { type: 'ninePenalty'; playerId: string; count: number }
+  | { type: 'turnTimeout'; playerId: string }
   | { type: 'uno'; playerId: string }
   | { type: 'caught'; playerId: string; by: string }
   | { type: 'reshuffle' }
@@ -146,6 +149,8 @@ export interface PlayerView {
   currentColor: Color;
   activeSide: Side;
   turnPlayerId: string;
+  turnDeadlineAt: number | null;
+  turnRemainingMs: number | null;
   direction: 1 | -1;
   phase: 'playing' | 'finished';
   rules: GameRules;

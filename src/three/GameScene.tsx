@@ -13,6 +13,7 @@ import { TableEffects } from './TableEffects';
 import { TurnIndicator } from './TurnIndicator';
 import { consumeCameraPunch, consumeCameraShake } from './cardOriginRegistry';
 import { getHandTransfers } from './handTransfers';
+import { LOCAL_HAND_CENTER } from './layout';
 
 function ResponsiveCamera() {
   const { camera, size } = useThree();
@@ -141,7 +142,8 @@ export function GameScene() {
             {me && (
               <SeatCharacter
                 characterId={me.characterId}
-                position={[-2.21, 0.08, 2.53]}
+                position={[-2.42, 0.08, 2.48]}
+                handCenter={LOCAL_HAND_CENTER}
                 scale={0.69}
                 highlighted={view.phase === 'playing' && view.turnPlayerId === me.id && !me.eliminated}
               />

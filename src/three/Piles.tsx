@@ -128,8 +128,7 @@ export function Piles({ theme, flipTrigger = 0 }: PilesProps) {
     view &&
       isMyTurn &&
       view.pendingRoulette === null &&
-      view.pendingDrawCardIds.length === 0 &&
-      (view.drawCount > 0 || view.drawPenalty > 0)
+      view.pendingDrawCardIds.length === 0
   );
   const hasAnyPlayable = Boolean(
     view &&
@@ -212,48 +211,28 @@ export function Piles({ theme, flipTrigger = 0 }: PilesProps) {
     <group>
       {/* Draw pile */}
       <group ref={deckGroupRef}>
-        {view.drawCount > 0 ? (
-          Array.from({ length: drawStackCount }).map((_, i) => {
-            const isTop = i === drawStackCount - 1;
-            return (
-              <Card3D
-                key={`draw-stack-${i}`}
-                card={null}
-                target={{
-                  position: [DRAW_PILE_POS[0], 0.015 + i * 0.015, DRAW_PILE_POS[2]],
-                  rotation: [-Math.PI / 2, 0, 0.05],
-                }}
-                theme={theme}
-                side={view.activeSide}
-                deckId={view.rules.deckId}
-                flipTrigger={flipTrigger}
-                flipDelay={0.1 + i * 0.02}
-                hoverable={isTop && canClickDraw}
-                hoverStyle={isTop && canClickDraw ? 'subtle' : 'none'}
-                highlight={isTop && canClickDraw}
-                onClick={isTop ? handleDrawClick : undefined}
-              />
-            );
-          })
-        ) : canClickDraw ? (
-          <Card3D
-            key="draw-stack-empty"
-            card={null}
-            target={{
-              position: [DRAW_PILE_POS[0], 0.015, DRAW_PILE_POS[2]],
-              rotation: [-Math.PI / 2, 0, 0.05],
-            }}
-            theme={theme}
-            side={view.activeSide}
-            deckId={view.rules.deckId}
-            flipTrigger={flipTrigger}
-            flipDelay={0.1}
-            hoverable
-            hoverStyle="subtle"
-            highlight
-            onClick={handleDrawClick}
-          />
-        ) : null}
+        {Array.from({ length: drawStackCount }).map((_, i) => {
+          const isTop = i === drawStackCount - 1;
+          return (
+            <Card3D
+              key={`draw-stack-${i}`}
+              card={null}
+              target={{
+                position: [DRAW_PILE_POS[0], 0.015 + i * 0.015, DRAW_PILE_POS[2]],
+                rotation: [-Math.PI / 2, 0, 0.05],
+              }}
+              theme={theme}
+              side={view.activeSide}
+              deckId={view.rules.deckId}
+              flipTrigger={flipTrigger}
+              flipDelay={0.1 + i * 0.02}
+              hoverable={isTop && canClickDraw}
+              hoverStyle={isTop && canClickDraw ? 'subtle' : 'none'}
+              highlight={isTop && canClickDraw}
+              onClick={isTop ? handleDrawClick : undefined}
+            />
+          );
+        })}
       </group>
 
       {/* Discard pile */}

@@ -27,7 +27,6 @@ export type ActionResult =
   | { ok: false; error: string };
 
 const INITIAL_HAND_SIZE = 7;
-const MAX_UNTIL_PLAYABLE_DRAWS = 120;
 
 export function createGame(
   players: PlayerInfo[],
@@ -92,6 +91,7 @@ export function createGame(
     unoVulnerable: null,
     winner: null,
     lastActionAt: now,
+    turnDeadlineAt: cleanRules.turnSeconds > 0 ? now + cleanRules.turnSeconds * 1000 : null,
   };
 }
 
@@ -151,18 +151,24 @@ function nextActiveSeat(state: GameState, from: number, steps = 1): number {
   return idx;
 }
 
-function popDrawCard(state: GameState, rng: Rng, events: GameEvent[]): Card | null {
+function popDrawCard(state: GameState, rng: Rng, events: GameEvent[]): Card {
   if (state.drawPile.length === 0) {
-    if (state.discardPile.length <= 1) {
-      return null;
+    if (state.discardPile.length > 1) {
+      const recycled = state.discardPile.splice(0, state.discardPile.length - 1);
+      state.drawPile = shuffle(recycled, rng);
+    } else {
+      const serial = state.nextDeckSerial ?? 1;
+      state.nextDeckSerial = serial + 1;
+      const deck = createDeck(state.rules.deckId);
+      for (const card of deck) {
+        card.id = `refill-${serial}-${card.id}`;
+        flipCardToSide(card, state.activeSide);
+      }
+      state.drawPile = shuffle(deck, rng);
     }
-    const top = state.discardPile[state.discardPile.length - 1]!;
-    const recycled = state.discardPile.slice(0, -1);
-    state.discardPile = [top];
-    state.drawPile = shuffle(recycled, rng);
     events.push({ type: 'reshuffle' });
   }
-  return state.drawPile.pop() ?? null;
+  return state.drawPile.pop()!;
 }
 
 function drawForPlayer(
@@ -177,7 +183,6 @@ function drawForPlayer(
 
   for (let i = 0; i < count; i++) {
     const card = popDrawCard(state, rng, events);
-    if (!card) break;
     hand.push(card);
     drawn.push(card);
   }
@@ -203,9 +208,8 @@ function drawUntilColor(
   const hand = state.hands[targetId]!;
   const drawn: Card[] = [];
 
-  for (let i = 0; i < MAX_UNTIL_PLAYABLE_DRAWS; i++) {
+  while (true) {
     const card = popDrawCard(state, rng, events);
-    if (!card) break;
     hand.push(card);
     drawn.push(card);
     if (card.color === color) {
@@ -268,6 +272,65 @@ function checkMercyElimination(
 }
 
 export function applyAction(
+  state: GameState,
+  playerId: string,
+  action: Action,
+  rng: Rng,
+  now = Date.now()
+): ActionResult {
+  const result = resolveAction(state, playerId, action, rng, now);
+  if (!result.ok) return result;
+
+  const next = result.state;
+  if (next.phase === 'finished' || next.pendingNineRace) {
+    next.turnDeadlineAt = null;
+  } else if (next.rules.turnSeconds > 0 && (
+    result.events.some((event) => event.type === 'turn') ||
+    (!state.pendingSwapColor && next.pendingSwapColor)
+  )) {
+    next.turnDeadlineAt = now + next.rules.turnSeconds * 1000;
+  }
+  return result;
+}
+
+export function expireTurn(
+  state: GameState,
+  rng: Rng,
+  now = Date.now()
+): Extract<ActionResult, { ok: true }> | null {
+  if (
+    state.phase !== 'playing' || state.pendingNineRace ||
+    state.turnDeadlineAt == null || now < state.turnDeadlineAt
+  ) return null;
+
+  const next = structuredClone(state);
+  const playerId = next.players[next.turn]!.id;
+  const events: GameEvent[] = [{ type: 'turnTimeout', playerId }];
+  if (next.pendingRoulette) {
+    const drawn = drawUntilColor(next, playerId, next.currentColor, rng, events);
+    events.push({ type: 'rouletteResult', playerId, color: next.currentColor, count: drawn.length });
+  }
+  drawForPlayer(next, playerId, 2 + next.drawPenalty, rng, events);
+  next.drawPenalty = 0;
+  next.drawPenaltyMin = 0;
+  next.pendingDraw = null;
+  next.pendingRoulette = null;
+  next.pendingSwapColor = null;
+  next.unoVulnerable = null;
+  next.lastActionAt = now;
+
+  const mercy = checkMercyElimination(next, playerId, rng, events);
+  if (mercy.gameEnded) {
+    next.turnDeadlineAt = null;
+  } else {
+    next.turn = nextActiveSeat(next, next.turn);
+    next.turnDeadlineAt = now + next.rules.turnSeconds * 1000;
+    events.push({ type: 'turn', playerId: next.players[next.turn]!.id });
+  }
+  return { ok: true, state: next, events };
+}
+
+function resolveAction(
   state: GameState,
   playerId: string,
   action: Action,
@@ -467,18 +530,13 @@ export function applyAction(
 
     if (next.rules.drawMode === 'untilPlayable') {
       const drawnCards: Card[] = [];
-      let foundPlayable: Card | null = null;
+      let card: Card;
 
-      for (let i = 0; i < MAX_UNTIL_PLAYABLE_DRAWS; i++) {
-        const card = popDrawCard(next, rng, events);
-        if (!card) break;
+      do {
+        card = popDrawCard(next, rng, events);
         hand.push(card);
         drawnCards.push(card);
-        if (canPlay(card, top, next.currentColor, next.rules.deckId)) {
-          foundPlayable = card;
-          break;
-        }
-      }
+      } while (!canPlay(card, top, next.currentColor, next.rules.deckId));
 
       if (hand.length > 2) {
         next.unoCalled[playerId] = false;
@@ -497,12 +555,7 @@ export function applyAction(
         return { ok: true, state: next, events };
       }
 
-      if (foundPlayable) {
-        next.pendingDraw = { playerId, cardIds: [foundPlayable.id] };
-      } else {
-        next.turn = nextActiveSeat(next, next.turn, 1);
-        events.push({ type: 'turn', playerId: next.players[next.turn]!.id });
-      }
+      next.pendingDraw = { playerId, cardIds: [card.id] };
       return { ok: true, state: next, events };
     }
 

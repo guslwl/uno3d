@@ -24,15 +24,15 @@ export function CharacterPicker({ value, onChange, disabled }: CharacterPickerPr
             <Canvas
               orthographic
               dpr={[1, 1.5]}
-              camera={{ position: [1.35, 0.95, 5], zoom: 62, near: 0.1, far: 20 }}
+              camera={{ position: [1.05, 0.62, 5], zoom: 65, near: 0.1, far: 20 }}
             >
               <ambientLight intensity={1.4} />
               <directionalLight position={[2, 4, 5]} intensity={2.4} color="#fff0ee" />
               <directionalLight position={[-2, 2, -3]} intensity={2} color="#d4daff" />
               <group position={[0, -0.94, 0]}>
-                <CharacterModel character={selected} />
+                <CharacterModel character={selected} preview />
                 <mesh position={[0, -0.048, 0]}>
-                  <cylinderGeometry args={[0.54, 0.57, 0.075, 48]} />
+                  <cylinderGeometry args={[0.54, 0.57, 0.075, 12]} />
                   <meshStandardMaterial color={selected.accent} roughness={0.64} />
                 </mesh>
                 <mesh position={[0, -0.008, 0]} rotation-x={-Math.PI / 2}>

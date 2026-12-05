@@ -72,9 +72,12 @@ In the lobby before starting a match, the host can configure optional house rule
 - **0 Rule:** Playing a `0` rotates every player's hand to the next seat in the current play direction (unless the `0` wins the game).
 - **7 Rule:** Playing a `7` lets you choose another player to swap hands with (unless the `7` wins the game).
 - **9 Rule:** Playing a `9` pauses the game for all active players, including the player who played it. The last to click the button automatically draws two cards. If the `9` was someone's last card, they win only if their hand is still empty after the challenge.
+- **Turn Timer:** Optional, with a default of 30 seconds when enabled and a range of 1–300 seconds. The active player hears a beep each second for the final five seconds. If the timer expires, they draw two extra cards and their turn ends. Outstanding draw penalties still apply. The timer pauses during a 9 Rule challenge.
 - **Stack +2 / +4:** Playing `+2` or `Wild +4` adds to a pending draw penalty and passes the turn to the next player without skipping them yet. The next player may stack any matching `+2` (same color or on another `+2`) or `Wild +4`, or choose to take the accumulated penalty cards and lose their turn.
 
 *(Classic v1 scope still applies: starting discard card is always a number card, no Wild +4 bluff/challenge step, and single-round play.)*
+
+The draw pile recycles discards while keeping the top card in place. If there are no discards to recycle, the game shuffles in another copy of the selected deck.
 
 ## Adding a Custom Atmosphere Theme
 

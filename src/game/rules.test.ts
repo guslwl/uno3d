@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createDeck, isNumberCard } from './deck';
 import { DEFAULT_RULES, getDeckPresetRules, sanitizeRules } from './gameRules';
 import { createRng } from './rng';
-import { applyAction, canPlay, canPlayNow, createGame } from './rules';
+import { applyAction, canPlay, canPlayNow, createGame, expireTurn } from './rules';
 import type { Card, GameState, PlayerInfo } from './types';
 import { toPlayerView } from './view';
 
@@ -337,6 +337,43 @@ describe('draw and pass', () => {
       expect(res.state.drawPile).toHaveLength(1);
     }
   });
+
+  it('fills a No Mercy draw stack past the last recyclable discard', () => {
+    const rng = createRng(42);
+    const state = makeState({
+      rules: { ...getDeckPresetRules('noMercy'), mercyLimit: 0 },
+      drawPile: [],
+      discardPile: [
+        { id: 'recycle', color: 'blue', value: '1' },
+        { id: 'top', color: null, value: 'wild10' },
+      ],
+      drawPenalty: 180,
+      drawPenaltyMin: 10,
+    });
+
+    const result = applyAction(state, 'p1', { type: 'draw' }, rng);
+    if (!result.ok) throw new Error(result.error);
+    const hand = result.state.hands.p1!;
+    expect(hand).toHaveLength(181);
+    expect(hand[1]?.id).toBe('recycle');
+    expect(result.state.discardPile.map((card) => card.id)).toEqual(['top']);
+    const cards = [...Object.values(result.state.hands).flat(), ...result.state.drawPile];
+    expect(new Set(cards.map((card) => card.id)).size).toBe(cards.length);
+  });
+
+  it('supplies Flip draws with both faces set to the active side', () => {
+    const state = makeState({
+      rules: getDeckPresetRules('flip'),
+      activeSide: 'dark',
+      currentColor: 'teal',
+      drawPile: [],
+    });
+    const result = applyAction(state, 'p1', { type: 'draw' }, createRng(42));
+    if (!result.ok) throw new Error(result.error);
+    const drawn = result.state.hands.p1!.at(-1)!;
+    expect(drawn.light).toBeDefined();
+    expect(drawn.dark).toEqual({ color: drawn.color, value: drawn.value });
+  });
 });
 
 describe('UNO call, catch, win, and player view', () => {
@@ -441,6 +478,7 @@ describe('house rules', () => {
       stacking: true,
       strictStacking: false,
       mercyLimit: 25,
+      turnSeconds: 0,
     });
     expect(sanitizeRules({ drawCount: -3, mercyLimit: 5, deckId: 'bogus' })).toEqual({
       ...DEFAULT_RULES,
@@ -688,6 +726,70 @@ describe('house rules', () => {
       expect(wildStack.state.drawPenalty).toBe(6);
       expect(wildStack.state.currentColor).toBe('green');
     }
+  });
+});
+
+describe('turn timer', () => {
+  it('pauses during the 9 challenge and starts a fresh clock for the next turn', () => {
+    const rng = createRng(22);
+    const state = makeState({
+      rules: { ...DEFAULT_RULES, nineRace: true, turnSeconds: 30 },
+      turnDeadlineAt: 31_000,
+    });
+    state.hands.p1!.push({ id: 'nine', color: 'red', value: '9' });
+    const play = applyAction(state, 'p1', { type: 'play', cardId: 'nine' }, rng, 30_999);
+    if (!play.ok) throw new Error(play.error);
+    expect(play.state.turnDeadlineAt).toBeNull();
+    expect(expireTurn(play.state, rng, 50_000)).toBeNull();
+
+    const raceId = play.state.pendingNineRace!.id;
+    let current = play.state;
+    for (const id of ['p1', 'p2', 'p3']) {
+      const result = applyAction(current, id, { type: 'clickNine', raceId }, rng, 50_000);
+      if (!result.ok) throw new Error(result.error);
+      current = result.state;
+    }
+    expect(current.turn).toBe(1);
+    expect(current.turnDeadlineAt).toBe(80_000);
+  });
+
+  it('keeps the deadline when a playable card is drawn and applies a fresh deadline after timeout', () => {
+    const rng = createRng(22);
+    const state = makeState({
+      rules: { ...DEFAULT_RULES, turnSeconds: 30 },
+      turnDeadlineAt: 31_000,
+      drawPile: [
+        { id: 'draw-a', color: 'blue', value: '3' },
+        { id: 'draw-b', color: 'green', value: '7' },
+        { id: 'playable', color: 'red', value: '2' },
+      ],
+    });
+    const draw = applyAction(state, 'p1', { type: 'draw' }, rng, 22_000);
+    if (!draw.ok) throw new Error(draw.error);
+    expect(draw.state.pendingDraw?.cardIds).toEqual(['playable']);
+    expect(draw.state.turnDeadlineAt).toBe(31_000);
+    expect(expireTurn(draw.state, rng, 30_999)).toBeNull();
+
+    const result = expireTurn(draw.state, rng, 31_000)!;
+    expect(result.state.hands.p1).toHaveLength(4);
+    expect(result.state.pendingDraw).toBeNull();
+    expect(result.state.turn).toBe(1);
+    expect(result.state.turnDeadlineAt).toBe(61_000);
+  });
+
+  it('adds the timeout penalty to a pending stack and applies the Mercy limit', () => {
+    const rng = createRng(22);
+    const state = makeState({
+      rules: { ...getDeckPresetRules('noMercy'), mercyLimit: 10, turnSeconds: 30 },
+      turnDeadlineAt: 31_000,
+      drawPenalty: 10,
+      drawPenaltyMin: 10,
+    });
+    const result = expireTurn(state, rng, 31_000)!;
+    expect(result.events).toContainEqual({ type: 'draw', playerId: 'p1', count: 12 });
+    expect(result.state.eliminated).toContain('p1');
+    expect(result.state.drawPenalty).toBe(0);
+    expect(result.state.turn).toBe(1);
   });
 });
 
