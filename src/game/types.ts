@@ -66,6 +66,7 @@ export interface GameState {
   players: PlayerInfo[];
   hands: Record<string, Card[]>;
   drawPile: Card[];
+  nextDeckSerial?: number;
   discardPile: Card[];
   currentColor: Color;
   activeSide: Side;

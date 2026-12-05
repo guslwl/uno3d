@@ -27,7 +27,6 @@ export type ActionResult =
   | { ok: false; error: string };
 
 const INITIAL_HAND_SIZE = 7;
-const MAX_UNTIL_PLAYABLE_DRAWS = 120;
 
 export function createGame(
   players: PlayerInfo[],
@@ -151,18 +150,24 @@ function nextActiveSeat(state: GameState, from: number, steps = 1): number {
   return idx;
 }
 
-function popDrawCard(state: GameState, rng: Rng, events: GameEvent[]): Card | null {
+function popDrawCard(state: GameState, rng: Rng, events: GameEvent[]): Card {
   if (state.drawPile.length === 0) {
-    if (state.discardPile.length <= 1) {
-      return null;
+    if (state.discardPile.length > 1) {
+      const recycled = state.discardPile.splice(0, state.discardPile.length - 1);
+      state.drawPile = shuffle(recycled, rng);
+    } else {
+      const serial = state.nextDeckSerial ?? 1;
+      state.nextDeckSerial = serial + 1;
+      const deck = createDeck(state.rules.deckId);
+      for (const card of deck) {
+        card.id = `refill-${serial}-${card.id}`;
+        flipCardToSide(card, state.activeSide);
+      }
+      state.drawPile = shuffle(deck, rng);
     }
-    const top = state.discardPile[state.discardPile.length - 1]!;
-    const recycled = state.discardPile.slice(0, -1);
-    state.discardPile = [top];
-    state.drawPile = shuffle(recycled, rng);
     events.push({ type: 'reshuffle' });
   }
-  return state.drawPile.pop() ?? null;
+  return state.drawPile.pop()!;
 }
 
 function drawForPlayer(
@@ -177,7 +182,6 @@ function drawForPlayer(
 
   for (let i = 0; i < count; i++) {
     const card = popDrawCard(state, rng, events);
-    if (!card) break;
     hand.push(card);
     drawn.push(card);
   }
@@ -203,9 +207,8 @@ function drawUntilColor(
   const hand = state.hands[targetId]!;
   const drawn: Card[] = [];
 
-  for (let i = 0; i < MAX_UNTIL_PLAYABLE_DRAWS; i++) {
+  while (true) {
     const card = popDrawCard(state, rng, events);
-    if (!card) break;
     hand.push(card);
     drawn.push(card);
     if (card.color === color) {
@@ -467,18 +470,13 @@ export function applyAction(
 
     if (next.rules.drawMode === 'untilPlayable') {
       const drawnCards: Card[] = [];
-      let foundPlayable: Card | null = null;
+      let card: Card;
 
-      for (let i = 0; i < MAX_UNTIL_PLAYABLE_DRAWS; i++) {
-        const card = popDrawCard(next, rng, events);
-        if (!card) break;
+      do {
+        card = popDrawCard(next, rng, events);
         hand.push(card);
         drawnCards.push(card);
-        if (canPlay(card, top, next.currentColor, next.rules.deckId)) {
-          foundPlayable = card;
-          break;
-        }
-      }
+      } while (!canPlay(card, top, next.currentColor, next.rules.deckId));
 
       if (hand.length > 2) {
         next.unoCalled[playerId] = false;
@@ -497,12 +495,7 @@ export function applyAction(
         return { ok: true, state: next, events };
       }
 
-      if (foundPlayable) {
-        next.pendingDraw = { playerId, cardIds: [foundPlayable.id] };
-      } else {
-        next.turn = nextActiveSeat(next, next.turn, 1);
-        events.push({ type: 'turn', playerId: next.players[next.turn]!.id });
-      }
+      next.pendingDraw = { playerId, cardIds: [card.id] };
       return { ok: true, state: next, events };
     }
 

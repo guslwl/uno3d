@@ -337,6 +337,43 @@ describe('draw and pass', () => {
       expect(res.state.drawPile).toHaveLength(1);
     }
   });
+
+  it('fills a No Mercy draw stack past the last recyclable discard', () => {
+    const rng = createRng(42);
+    const state = makeState({
+      rules: { ...getDeckPresetRules('noMercy'), mercyLimit: 0 },
+      drawPile: [],
+      discardPile: [
+        { id: 'recycle', color: 'blue', value: '1' },
+        { id: 'top', color: null, value: 'wild10' },
+      ],
+      drawPenalty: 180,
+      drawPenaltyMin: 10,
+    });
+
+    const result = applyAction(state, 'p1', { type: 'draw' }, rng);
+    if (!result.ok) throw new Error(result.error);
+    const hand = result.state.hands.p1!;
+    expect(hand).toHaveLength(181);
+    expect(hand[1]?.id).toBe('recycle');
+    expect(result.state.discardPile.map((card) => card.id)).toEqual(['top']);
+    const cards = [...Object.values(result.state.hands).flat(), ...result.state.drawPile];
+    expect(new Set(cards.map((card) => card.id)).size).toBe(cards.length);
+  });
+
+  it('supplies Flip draws with both faces set to the active side', () => {
+    const state = makeState({
+      rules: getDeckPresetRules('flip'),
+      activeSide: 'dark',
+      currentColor: 'teal',
+      drawPile: [],
+    });
+    const result = applyAction(state, 'p1', { type: 'draw' }, createRng(42));
+    if (!result.ok) throw new Error(result.error);
+    const drawn = result.state.hands.p1!.at(-1)!;
+    expect(drawn.light).toBeDefined();
+    expect(drawn.dark).toEqual({ color: drawn.color, value: drawn.value });
+  });
 });
 
 describe('UNO call, catch, win, and player view', () => {
