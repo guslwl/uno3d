@@ -319,9 +319,14 @@ export function GameHUD({ onOpenSettings }: GameHUDProps) {
           Waiting for {rouletteOther.name} to pick a Color Roulette color…
         </div>
       )}
+      {view.pendingSwapColor && view.pendingSwapColor.playerId !== myId && (
+        <div className="roulette-banner" role="status">
+          Waiting for {turnPlayer?.name ?? 'Player'} to choose a color after swapping hands…
+        </div>
+      )}
 
       {/* Stack prompt banner */}
-      {isMyTurn && view.drawPenalty > 0 && view.pendingRoulette === null && (
+      {isMyTurn && view.drawPenalty > 0 && !view.pendingRoulette && !view.pendingSwapColor && (
         <div className="stack-banner" role="status">
           Stack{' '}
           {view.rules.strictStacking && view.drawPenaltyMin > 0

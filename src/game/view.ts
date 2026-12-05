@@ -49,6 +49,7 @@ export function toPlayerView(
         ? [...state.pendingDraw.cardIds]
         : [],
     pendingRoulette: state.pendingRoulette ? { ...state.pendingRoulette } : null,
+    pendingSwapColor: state.pendingSwapColor ? { ...state.pendingSwapColor } : null,
     unoVulnerable: state.unoVulnerable,
     winner: state.winner,
   };

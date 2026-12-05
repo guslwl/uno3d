@@ -40,6 +40,7 @@ function makeState(overrides: Partial<GameState>): GameState {
     drawPenaltyMin: 0,
     pendingDraw: null,
     pendingRoulette: null,
+    pendingSwapColor: null,
     eliminated: [],
     unoCalled: { p1: false, p2: false, p3: false },
     unoVulnerable: null,
@@ -1139,8 +1140,10 @@ describe('new decks & deck mechanics', () => {
     if (!tdRes.ok) return;
     expect(tdRes.state.hands.p3).toHaveLength(3);
     expect(tdRes.state.turn).toBe(1);
+  });
 
-    // Chaos Remix wildSwap requires both chosenColor and target
+  it('swaps Chaos hands before allowing the player to choose a color', () => {
+    const rng = createRng(9);
     const chaosState = makeState({
       rules: getDeckPresetRules('chaos'),
       hands: {
@@ -1153,19 +1156,28 @@ describe('new decks & deck mechanics', () => {
       },
     });
     expect(
-      applyAction(chaosState, 'p1', { type: 'play', cardId: 'ch-ws', targetPlayerId: 'p3' }, rng).ok
+      applyAction(chaosState, 'p1', { type: 'play', cardId: 'ch-ws' }, rng).ok
     ).toBe(false);
-    const chOk = applyAction(
+    const swap = applyAction(
       chaosState,
       'p1',
-      { type: 'play', cardId: 'ch-ws', chosenColor: 'green', targetPlayerId: 'p3' },
+      { type: 'play', cardId: 'ch-ws', targetPlayerId: 'p3' },
       rng
     );
-    expect(chOk.ok).toBe(true);
-    if (chOk.ok) {
-      expect(chOk.state.currentColor).toBe('green');
-      expect(chOk.state.hands.p1.map((c) => c.id)).toEqual(['ch-g3']);
-      expect(chOk.state.hands.p3.map((c) => c.id)).toEqual(['ch-r1']);
-    }
+    expect(swap.ok).toBe(true);
+    if (!swap.ok) return;
+    expect(swap.state.currentColor).toBe('red');
+    expect(swap.state.turn).toBe(0);
+    expect(toPlayerView(swap.state, 'p1').me.hand.map((c) => c.id)).toEqual(['ch-g3']);
+    expect(toPlayerView(swap.state, 'p3').me.hand.map((c) => c.id)).toEqual(['ch-r1']);
+    expect(applyAction(swap.state, 'p1', { type: 'draw' }, rng).ok).toBe(false);
+    expect(applyAction(swap.state, 'p3', { type: 'chooseSwapColor', color: 'green' }, rng).ok)
+      .toBe(false);
+    const choice = applyAction(swap.state, 'p1', { type: 'chooseSwapColor', color: 'green' }, rng);
+    expect(choice.ok).toBe(true);
+    if (!choice.ok) return;
+    expect(choice.state.currentColor).toBe('green');
+    expect(choice.state.pendingSwapColor).toBeNull();
+    expect(choice.state.turn).toBe(1);
   });
 });

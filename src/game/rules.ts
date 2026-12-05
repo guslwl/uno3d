@@ -80,6 +80,7 @@ export function createGame(
     drawPenaltyMin: 0,
     pendingDraw: null,
     pendingRoulette: null,
+    pendingSwapColor: null,
     eliminated: [],
     unoCalled,
     unoVulnerable: null,
@@ -278,6 +279,21 @@ export function applyAction(
 
   if (isEliminated(state, playerId)) {
     return { ok: false, error: 'You have been eliminated' };
+  }
+
+  if (state.pendingSwapColor || action.type === 'chooseSwapColor') {
+    if (action.type !== 'chooseSwapColor' || state.pendingSwapColor?.playerId !== playerId) {
+      return { ok: false, error: 'Waiting for the Wild Swap color choice' };
+    }
+    if (!isValidColorForSide(action.color, state.activeSide)) {
+      return { ok: false, error: 'Invalid color for current side' };
+    }
+    const next = structuredClone(state);
+    next.pendingSwapColor = null;
+    next.currentColor = action.color;
+    next.turn = nextActiveSeat(next, next.turn);
+    next.lastActionAt = now;
+    return { ok: true, state: next, events: [{ type: 'turn', playerId: next.players[next.turn]!.id }] };
   }
 
   if (action.type === 'callUno') {
@@ -506,16 +522,17 @@ export function applyAction(
       return { ok: false, error: 'Card does not match color or value' };
     }
 
-    const requireColor = needsColorChoice(card, next.rules.deckId);
-    if (requireColor && !isValidColorForSide(action.chosenColor, activeSide)) {
-      return { ok: false, error: 'Must choose a valid color for wild card' };
-    }
-
     const willWin =
       hand.length === 1 ||
       (card.value === 'discardAll' &&
         card.color !== null &&
         hand.every((c) => c.color === card.color));
+
+    const chooseColorAfterSwap = !willWin && next.rules.deckId === 'chaos' && card.value === 'wildSwap';
+    const requireColor = needsColorChoice(card, next.rules.deckId) && !chooseColorAfterSwap;
+    if (requireColor && !isValidColorForSide(action.chosenColor, activeSide)) {
+      return { ok: false, error: 'Must choose a valid color for wild card' };
+    }
 
     const targetId = action.targetPlayerId ?? action.swapTargetId;
     const needsTarget =
@@ -605,6 +622,10 @@ export function applyAction(
       next.unoCalled[playerId] = false;
       next.unoCalled[swapId] = false;
       events.push({ type: 'swap', playerId, targetId: swapId });
+      if (chooseColorAfterSwap) {
+        next.pendingSwapColor = { playerId };
+        return { ok: true, state: next, events };
+      }
     } else if (next.rules.zeroRotate && card.value === '0') {
       const active = activePlayers(next);
       const newHands: Record<string, Card[]> = {};

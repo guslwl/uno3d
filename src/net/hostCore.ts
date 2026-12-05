@@ -165,17 +165,21 @@ export class HostCore {
       return;
     }
 
-    if (this.gameState.pendingRoulette) {
-      const rouletteTargetId = this.gameState.pendingRoulette.targetPlayerId;
-      const roulettePlayer = this.players.find((p) => p.id === rouletteTargetId);
-      if (roulettePlayer && !roulettePlayer.connected && roulettePlayer.disconnectedAt !== null) {
-        const graceStart = Math.max(roulettePlayer.disconnectedAt, this.gameState.lastActionAt);
+    const colorChooserId =
+      this.gameState.pendingSwapColor?.playerId ?? this.gameState.pendingRoulette?.targetPlayerId;
+    if (colorChooserId) {
+      const chooser = this.players.find((p) => p.id === colorChooserId);
+      if (chooser && !chooser.connected && chooser.disconnectedAt !== null) {
+        const graceStart = Math.max(chooser.disconnectedAt, this.gameState.lastActionAt);
         if (now - graceStart >= DISCONNECT_GRACE_MS) {
           const fallbackColor = this.gameState.activeSide === 'dark' ? 'pink' : 'red';
           const res = applyAction(
             this.gameState,
-            roulettePlayer.id,
-            { type: 'chooseRouletteColor', color: fallbackColor },
+            chooser.id,
+            {
+              type: this.gameState.pendingSwapColor ? 'chooseSwapColor' : 'chooseRouletteColor',
+              color: fallbackColor,
+            },
             this.rng,
             now
           );
@@ -257,6 +261,7 @@ export class HostCore {
       core.gameState.drawPenaltyMin ??= 0;
       core.gameState.eliminated ??= [];
       core.gameState.pendingRoulette ??= null;
+      core.gameState.pendingSwapColor ??= null;
       core.gameState.rules = sanitizeRules(core.gameState.rules);
     }
     const restoredAt = core.now();

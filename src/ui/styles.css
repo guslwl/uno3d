@@ -1245,6 +1245,32 @@ html[data-theme='dark'] #root {
   animation: modal-pop 0.24s cubic-bezier(0.22, 1.28, 0.36, 1);
 }
 
+.modal-overlay.swap-color-overlay {
+  align-items: flex-start;
+  padding-top: clamp(16px, 8vh, 80px);
+  background: transparent;
+  backdrop-filter: none;
+}
+
+.swap-color-overlay .color-wheel-wrap,
+.swap-color-overlay .color-wheel-svg {
+  width: clamp(160px, 28vh, 240px);
+  height: clamp(160px, 28vh, 240px);
+}
+
+.swap-color-overlay .color-wheel-hub {
+  width: clamp(54px, 9vh, 80px);
+  height: clamp(54px, 9vh, 80px);
+}
+
+.swap-color-overlay .color-wheel-hub-label {
+  font-size: 12px;
+}
+
+.swap-color-overlay .color-wheel-hub-hint {
+  font-size: 8px;
+}
+
 .modal-title {
   margin: 0;
   text-align: center;

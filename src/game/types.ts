@@ -71,6 +71,7 @@ export interface GameState {
   drawPenaltyMin: number;
   pendingDraw: { playerId: string; cardIds: string[] } | null;
   pendingRoulette: PendingRoulette | null;
+  pendingSwapColor: { playerId: string } | null;
   eliminated: string[];
   unoCalled: Record<string, boolean>;
   unoVulnerable: string | null;
@@ -90,7 +91,8 @@ export type Action =
   | { type: 'pass' }
   | { type: 'callUno' }
   | { type: 'catchUno'; targetId: string }
-  | { type: 'chooseRouletteColor'; color: Color };
+  | { type: 'chooseRouletteColor'; color: Color }
+  | { type: 'chooseSwapColor'; color: Color };
 
 export type GameEvent =
   | { type: 'play'; playerId: string; card: Card; chosenColor?: Color }
@@ -141,6 +143,7 @@ export interface PlayerView {
   drawPenaltyMin: number;
   pendingDrawCardIds: string[];
   pendingRoulette: PendingRoulette | null;
+  pendingSwapColor: GameState['pendingSwapColor'];
   unoVulnerable: string | null;
   winner: string | null;
 }

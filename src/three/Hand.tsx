@@ -146,7 +146,7 @@ export function Hand({ theme, flipTrigger = 0 }: HandProps) {
   const mePlayer = view.players.find((p) => p.id === myId);
   if (mePlayer?.eliminated) return null;
 
-  const isMyTurn = view.phase === 'playing' && view.turnPlayerId === myId;
+  const isMyTurn = view.phase === 'playing' && view.turnPlayerId === myId && !view.pendingSwapColor;
   const hoveredIndex = hand.findIndex((card) => card.id === hoveredId);
   const transforms = handLayout(hand, hoveredIndex === -1 ? null : hoveredIndex);
   const activeOpponents = view.players.filter((p) => p.id !== myId && !p.eliminated);
@@ -201,7 +201,8 @@ export function Hand({ theme, flipTrigger = 0 }: HandProps) {
               card.color !== null &&
               hand.every((c) => c.color === card.color));
 
-          const needColor = needsColorChoice(card, view.rules.deckId);
+          const chooseColorAfterSwap = !willWin && view.rules.deckId === 'chaos' && card.value === 'wildSwap';
+          const needColor = needsColorChoice(card, view.rules.deckId) && !chooseColorAfterSwap;
           const targetKind: 'swap' | 'draw2' | null =
             !willWin &&
             ((card.value === '7' && view.rules.sevenSwap) || card.value === 'wildSwap')
@@ -211,7 +212,9 @@ export function Hand({ theme, flipTrigger = 0 }: HandProps) {
                 : null;
           const needTarget = targetKind !== null && activeOpponents.length > 0;
           const autoTargetId =
-            needTarget && activeOpponents.length === 1 ? activeOpponents[0]!.id : undefined;
+            needTarget && !chooseColorAfterSwap && activeOpponents.length === 1
+              ? activeOpponents[0]!.id
+              : undefined;
 
           if (needColor || (needTarget && !autoTargetId)) {
             startPendingPlay({
