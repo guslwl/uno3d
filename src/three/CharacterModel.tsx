@@ -1,6 +1,6 @@
 import { useFrame } from '@react-three/fiber';
 import { useMemo, useRef } from 'react';
-import { BoxGeometry, Color, CylinderGeometry, SphereGeometry, type BufferGeometry, type Group } from 'three';
+import { BoxGeometry, Color, CylinderGeometry, SphereGeometry, type BufferGeometry, type Group, type MeshStandardMaterial } from 'three';
 import type { Character } from '../game/characters';
 import { getCharacterFace } from './characterFace';
 import { capGeometry, emblemGeometry, faceGeometry, lockGeometry, ringGeometry, type Point } from './characterGeometry';
@@ -114,7 +114,7 @@ function Hair({ character, shade, highlight }: { character: Character; shade: st
         />
       ))}
       <Part geometry={lockGeometry} position={[-0.153 * fringeSide, 1.415, 0.206]} scale={[0.121, 0.166, 0.091]} rotation={[0, -0.29 * fringeSide, -0.69 * fringeSide]} color={hair} />
-      <Part geometry={lockGeometry} position={[0.037 * fringeSide, 1.432, 0.244]} scale={[0.151, 0.192, 0.088]} rotation={[0, 0.11 * fringeSide, 0.48 * fringeSide]} color={highlight} />
+      <Part geometry={lockGeometry} position={[0.018 * fringeSide, 1.443, 0.253]} scale={[0.12, 0.189, 0.081]} rotation={[0, 0.11 * fringeSide, 0.3 * fringeSide]} color={highlight} />
       <Part geometry={lockGeometry} position={[0.199 * fringeSide, 1.414, 0.205]} scale={[0.105, 0.162, 0.09]} rotation={[0, 0.27 * fringeSide, 0.37 * fringeSide]} color={hair} />
     </>
   );
@@ -122,7 +122,10 @@ function Hair({ character, shade, highlight }: { character: Character; shade: st
 
 export function CharacterModel({ character, preview = false }: { character: Character; preview?: boolean }) {
   const pose = useRef<Group>(null);
+  const faceMaterial = useRef<MeshStandardMaterial>(null);
   const { skin, hair, outfit, accent, outfitCut } = character;
+  const face = getCharacterFace(character);
+  const closedFace = getCharacterFace(character, true);
   const [hairShadow, hairHighlight, clothShadow] = useMemo(() => [
     new Color(hair).lerp(new Color('#2f1c41'), 0.24).getStyle(),
     new Color(hair).lerp(new Color('#ffe5e1'), 0.08).getStyle(),
@@ -135,6 +138,10 @@ export function CharacterModel({ character, preview = false }: { character: Char
     pose.current.position.y = Math.sin(time * 2) * 0.01;
     pose.current.rotation.z = Math.sin(time * 1.5) * 0.024;
     if (preview) pose.current.rotation.y = Math.sin(time * 0.9) * 0.24;
+    if (faceMaterial.current) {
+      const blinkTime = (time + character.id.charCodeAt(0) % 13 * 0.16) % 4.75;
+      faceMaterial.current.map = blinkTime > 4.62 ? closedFace : face;
+    }
   });
 
   const isJacket = outfitCut === 'jacket';
@@ -175,11 +182,13 @@ export function CharacterModel({ character, preview = false }: { character: Char
       </group>
       <Part geometry={shoe} position={[0, 0.551, 0.127]} scale={[0.28, 0.031, 0.03]} color={clothShadow} />
 
-      <mesh geometry={faceGeometry}>
-        <meshStandardMaterial map={getCharacterFace(character)} roughness={0.95} />
-      </mesh>
-      <Hair character={character} shade={hairShadow} highlight={hairHighlight} />
-      <HeadAccessory {...character} hairShadow={hairShadow} />
+      <group position={[0, -0.003, 0]} scale={[1.055, 1.015, 1]}>
+        <mesh geometry={faceGeometry}>
+          <meshStandardMaterial ref={faceMaterial} map={face} roughness={0.95} />
+        </mesh>
+        <Hair character={character} shade={hairShadow} highlight={hairHighlight} />
+        <HeadAccessory {...character} hairShadow={hairShadow} />
+      </group>
     </group>
   );
 }
