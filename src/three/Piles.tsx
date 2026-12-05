@@ -122,7 +122,7 @@ export function Piles({ theme, flipTrigger = 0 }: PilesProps) {
   const isEliminated = Boolean(mePlayer?.eliminated);
   const isMyTurn = Boolean(
     view && myId && !isEliminated && view.phase === 'playing' &&
-      view.turnPlayerId === myId && !view.pendingSwapColor
+      view.turnPlayerId === myId && !view.pendingSwapColor && !view.pendingNineRace
   );
   const canClickDraw = Boolean(
     view &&
@@ -195,6 +195,7 @@ export function Piles({ theme, flipTrigger = 0 }: PilesProps) {
     view.phase === 'playing' &&
     !isEliminated &&
     !view.pendingSwapColor &&
+    !view.pendingNineRace &&
     view.me.hand.length > 0 &&
     view.me.hand.length <= 2 &&
     !mePlayer?.unoCalled;

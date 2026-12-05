@@ -280,6 +280,18 @@ export function Lobby({ onOpenSettings }: LobbyProps) {
 
                   <label className="rule-toggle-row">
                     <div>
+                      <div className="rule-title">9 Rule</div>
+                      <div className="rule-desc">When a 9 is played, the last player to click draws 2</div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={rules.nineRace}
+                      onChange={(e) => updateRules({ nineRace: e.target.checked })}
+                    />
+                  </label>
+
+                  <label className="rule-toggle-row">
+                    <div>
                       <div className="rule-title">Stack Draws</div>
                       <div className="rule-desc">
                         {rules.strictStacking

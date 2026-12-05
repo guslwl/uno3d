@@ -161,6 +161,8 @@ function formatEventText(ev: GameEvent, players: { id: string; name: string }[])
     }
     case 'draw':
       return `${nameOf(ev.playerId)} drew ${ev.count} card${ev.count > 1 ? 's' : ''}`;
+    case 'ninePenalty':
+      return `${nameOf(ev.playerId)} clicked last (+${ev.count})`;
     case 'skip':
       return `${nameOf(ev.playerId)} was skipped`;
     case 'skipAll':

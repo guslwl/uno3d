@@ -125,6 +125,7 @@ describe('HostCore', () => {
         drawCount: 99,
         zeroRotate: true,
         sevenSwap: true,
+        nineRace: true,
         stacking: true,
         strictStacking: false,
         mercyLimit: 0,
@@ -136,6 +137,7 @@ describe('HostCore', () => {
       drawCount: 5,
       zeroRotate: true,
       sevenSwap: true,
+      nineRace: true,
       stacking: true,
       strictStacking: false,
       mercyLimit: 0,
@@ -279,5 +281,39 @@ describe('HostCore', () => {
     const hostView = h.lastStateFor(LOCAL_CONN_ID)!.view;
     expect(hostView.pendingRoulette).toBeNull();
     expect(hostView.turnPlayerId).toBe('p1');
+  });
+
+  it('resumes a saved 9 challenge and penalizes a disconnected last player after the grace period', () => {
+    const h = makeHarness();
+    h.core.localHostJoin('tok-host', 'Host');
+    h.core.onMessage('c1', {
+      type: 'hello',
+      version: PROTOCOL_VERSION,
+      token: 'tok-p2',
+      name: 'Bob',
+    });
+    h.core.onMessage(LOCAL_CONN_ID, { type: 'startGame' });
+
+    const snap = h.core.snapshot();
+    snap.gameState!.rules.nineRace = true;
+    snap.gameState!.pendingNineRace = { id: 'nine:1000', remainingPlayerIds: ['p1', 'p2'] };
+    const restored = HostCore.restore(snap, {
+      send: (connId, msg) => h.sent.push({ connId, msg }),
+      rng: createRng(7),
+      now: () => 1000,
+    });
+    restored.localHostJoin('tok-host', 'Host');
+    restored.onMessage(LOCAL_CONN_ID, {
+      type: 'action',
+      action: { type: 'clickNine', raceId: 'nine:1000' },
+    });
+
+    restored.tick(15_999);
+    expect(h.lastStateFor(LOCAL_CONN_ID)?.view.pendingNineRace?.remainingPlayerIds).toEqual(['p2']);
+    restored.tick(16_000);
+    const result = h.lastStateFor(LOCAL_CONN_ID)!;
+    expect(result.view.pendingNineRace).toBeNull();
+    expect(result.view.players.find((p) => p.id === 'p2')?.cardCount).toBe(9);
+    expect(result.events).toContainEqual({ type: 'ninePenalty', playerId: 'p2', count: 2 });
   });
 });

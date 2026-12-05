@@ -41,6 +41,7 @@ function makeState(overrides: Partial<GameState>): GameState {
     pendingDraw: null,
     pendingRoulette: null,
     pendingSwapColor: null,
+    pendingNineRace: null,
     eliminated: [],
     unoCalled: { p1: false, p2: false, p3: false },
     unoVulnerable: null,
@@ -85,6 +86,56 @@ describe('createGame', () => {
       expect(state.currentColor).toBe(top.color);
       expect(state.drawPile.length + state.discardPile.length + 21).toBe(108);
     }
+  });
+});
+
+describe('9 Rule', () => {
+  it('pauses the turn, accepts each active player once, and penalizes the last click', () => {
+    const rng = createRng(32);
+    const state = makeState({ rules: { ...DEFAULT_RULES, nineRace: true } });
+    state.hands.p1!.push({ id: 'nine', color: 'red', value: '9' });
+
+    const play = applyAction(state, 'p1', { type: 'play', cardId: 'nine' }, rng);
+    if (!play.ok) throw new Error(play.error);
+    const race = play.state.pendingNineRace!;
+    expect(toPlayerView(play.state, 'p3').pendingNineRace?.remainingPlayerIds).toEqual(['p1', 'p2', 'p3']);
+    expect(applyAction(play.state, 'p1', { type: 'draw' }, rng).ok).toBe(false);
+    expect(applyAction(play.state, 'p2', { type: 'clickNine', raceId: 'stale' }, rng).ok).toBe(false);
+
+    const click = { type: 'clickNine', raceId: race.id } as const;
+    const first = applyAction(play.state, 'p3', click, rng);
+    if (!first.ok) throw new Error(first.error);
+    expect(applyAction(first.state, 'p3', click, rng).ok).toBe(false);
+    const second = applyAction(first.state, 'p1', click, rng);
+    if (!second.ok) throw new Error(second.error);
+    expect(second.state.hands.p2).toHaveLength(1);
+    expect(second.state.turn).toBe(0);
+
+    const last = applyAction(second.state, 'p2', click, rng);
+    if (!last.ok) throw new Error(last.error);
+    expect(last.state.pendingNineRace).toBeNull();
+    expect(last.state.hands.p2).toHaveLength(3);
+    expect(last.state.turn).toBe(1);
+    expect(last.events).toContainEqual({ type: 'ninePenalty', playerId: 'p2', count: 2 });
+    expect(applyAction(last.state, 'p2', click, rng).ok).toBe(false);
+  });
+
+  it.each(['p1', 'p2'])('settles a final 9 only after the last click from %s', (lastId) => {
+    const rng = createRng(32);
+    const state = makeState({ players: p2, rules: { ...DEFAULT_RULES, nineRace: true } });
+    state.hands.p1 = [{ id: 'nine', color: 'red', value: '9' }];
+
+    const play = applyAction(state, 'p1', { type: 'play', cardId: 'nine' }, rng);
+    if (!play.ok) throw new Error(play.error);
+    expect(play.state.phase).toBe('playing');
+    const click = { type: 'clickNine', raceId: play.state.pendingNineRace!.id } as const;
+    const first = applyAction(play.state, lastId === 'p1' ? 'p2' : 'p1', click, rng);
+    if (!first.ok) throw new Error(first.error);
+    const last = applyAction(first.state, lastId, click, rng);
+    if (!last.ok) throw new Error(last.error);
+
+    expect(last.state.winner).toBe(lastId === 'p1' ? null : 'p1');
+    expect(last.state.hands.p1).toHaveLength(lastId === 'p1' ? 2 : 0);
   });
 });
 
@@ -386,6 +437,7 @@ describe('house rules', () => {
       drawCount: 5,
       zeroRotate: true,
       sevenSwap: false,
+      nineRace: false,
       stacking: true,
       strictStacking: false,
       mercyLimit: 25,

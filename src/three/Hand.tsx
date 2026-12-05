@@ -146,7 +146,8 @@ export function Hand({ theme, flipTrigger = 0 }: HandProps) {
   const mePlayer = view.players.find((p) => p.id === myId);
   if (mePlayer?.eliminated) return null;
 
-  const isMyTurn = view.phase === 'playing' && view.turnPlayerId === myId && !view.pendingSwapColor;
+  const isMyTurn = view.phase === 'playing' && view.turnPlayerId === myId &&
+    !view.pendingSwapColor && !view.pendingNineRace;
   const hoveredIndex = hand.findIndex((card) => card.id === hoveredId);
   const transforms = handLayout(hand, hoveredIndex === -1 ? null : hoveredIndex);
   const activeOpponents = view.players.filter((p) => p.id !== myId && !p.eliminated);

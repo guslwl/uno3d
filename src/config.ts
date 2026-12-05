@@ -1,7 +1,7 @@
 import type { PeerJSOption } from 'peerjs';
 
 export const PEER_PREFIX = 'uno3d-';
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },

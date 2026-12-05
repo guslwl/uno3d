@@ -50,6 +50,9 @@ export function toPlayerView(
         : [],
     pendingRoulette: state.pendingRoulette ? { ...state.pendingRoulette } : null,
     pendingSwapColor: state.pendingSwapColor ? { ...state.pendingSwapColor } : null,
+    pendingNineRace: state.pendingNineRace
+      ? { id: state.pendingNineRace.id, remainingPlayerIds: [...state.pendingNineRace.remainingPlayerIds] }
+      : null,
     unoVulnerable: state.unoVulnerable,
     winner: state.winner,
   };

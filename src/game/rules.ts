@@ -81,6 +81,7 @@ export function createGame(
     pendingDraw: null,
     pendingRoulette: null,
     pendingSwapColor: null,
+    pendingNineRace: null,
     eliminated: [],
     unoCalled,
     unoVulnerable: null,
@@ -279,6 +280,46 @@ export function applyAction(
 
   if (isEliminated(state, playerId)) {
     return { ok: false, error: 'You have been eliminated' };
+  }
+
+  if (state.pendingNineRace || action.type === 'clickNine') {
+    const race = state.pendingNineRace;
+    if (action.type !== 'clickNine' || action.raceId !== race?.id) {
+      return { ok: false, error: 'A matching 9 Rule challenge is required' };
+    }
+    if (!race.remainingPlayerIds.includes(playerId)) {
+      return { ok: false, error: 'You already clicked for this 9' };
+    }
+
+    const next = structuredClone(state);
+    const remainingPlayerIds = race.remainingPlayerIds.filter((id) => id !== playerId);
+    next.lastActionAt = now;
+    if (remainingPlayerIds.length > 0) {
+      next.pendingNineRace = { ...race, remainingPlayerIds };
+      return { ok: true, state: next, events: [] };
+    }
+
+    const events: GameEvent[] = [];
+    next.pendingNineRace = null;
+    const drawn = drawForPlayer(next, playerId, 2, rng, events);
+    if (next.unoVulnerable === playerId && next.hands[playerId]!.length > 1) {
+      next.unoVulnerable = null;
+    }
+    events.push({ type: 'ninePenalty', playerId, count: drawn.length });
+
+    const mercy = checkMercyElimination(next, playerId, rng, events);
+    if (mercy.gameEnded) return { ok: true, state: next, events };
+
+    const playedBy = next.players[next.turn]!.id;
+    if (next.hands[playedBy]!.length === 0 && !isEliminated(next, playedBy)) {
+      next.phase = 'finished';
+      next.winner = playedBy;
+      events.push({ type: 'win', playerId: playedBy });
+    } else {
+      next.turn = nextActiveSeat(next, next.turn);
+      events.push({ type: 'turn', playerId: next.players[next.turn]!.id });
+    }
+    return { ok: true, state: next, events };
   }
 
   if (state.pendingSwapColor || action.type === 'chooseSwapColor') {
@@ -604,7 +645,8 @@ export function applyAction(
       });
     }
 
-    if (hand.length === 0) {
+    const triggersNineRace = next.rules.nineRace && card.value === '9';
+    if (hand.length === 0 && !triggersNineRace) {
       next.phase = 'finished';
       next.winner = playerId;
       events.push({ type: 'win', playerId });
@@ -652,6 +694,14 @@ export function applyAction(
       } else if (hand.length > 2) {
         next.unoCalled[playerId] = false;
       }
+    }
+
+    if (triggersNineRace) {
+      next.pendingNineRace = {
+        id: `${card.id}:${now}`,
+        remainingPlayerIds: activePlayers(next).map((p) => p.id),
+      };
+      return { ok: true, state: next, events };
     }
 
     const stackAmt = getStackableDrawAmount(card);

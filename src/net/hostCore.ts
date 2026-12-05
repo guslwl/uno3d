@@ -161,23 +161,48 @@ export class HostCore {
   }
 
   tick(now = this.now()): void {
-    if (this.phase !== 'game' || !this.gameState || this.gameState.phase !== 'playing') {
+    const state = this.gameState;
+    if (this.phase !== 'game' || !state || state.phase !== 'playing') {
+      return;
+    }
+
+    const race = state.pendingNineRace;
+    if (race) {
+      // Give every remaining player a chance to reconnect before resolving missed clicks.
+      const allRemainingDisconnected = race.remainingPlayerIds.every((id) => {
+        const player = this.players.find((p) => p.id === id);
+        return player && !player.connected && player.disconnectedAt !== null &&
+          now - player.disconnectedAt >= DISCONNECT_GRACE_MS;
+      });
+      if (allRemainingDisconnected) {
+        let next = state;
+        const events: GameEvent[] = [];
+        for (const id of race.remainingPlayerIds) {
+          const result = applyAction(next, id, { type: 'clickNine', raceId: race.id }, this.rng, now);
+          if (!result.ok) return;
+          next = result.state;
+          events.push(...result.events);
+        }
+        this.gameState = next;
+        this.broadcastState(events);
+        this.save();
+      }
       return;
     }
 
     const colorChooserId =
-      this.gameState.pendingSwapColor?.playerId ?? this.gameState.pendingRoulette?.targetPlayerId;
+      state.pendingSwapColor?.playerId ?? state.pendingRoulette?.targetPlayerId;
     if (colorChooserId) {
       const chooser = this.players.find((p) => p.id === colorChooserId);
       if (chooser && !chooser.connected && chooser.disconnectedAt !== null) {
-        const graceStart = Math.max(chooser.disconnectedAt, this.gameState.lastActionAt);
+        const graceStart = Math.max(chooser.disconnectedAt, state.lastActionAt);
         if (now - graceStart >= DISCONNECT_GRACE_MS) {
-          const fallbackColor = this.gameState.activeSide === 'dark' ? 'pink' : 'red';
+          const fallbackColor = state.activeSide === 'dark' ? 'pink' : 'red';
           const res = applyAction(
-            this.gameState,
+            state,
             chooser.id,
             {
-              type: this.gameState.pendingSwapColor ? 'chooseSwapColor' : 'chooseRouletteColor',
+              type: state.pendingSwapColor ? 'chooseSwapColor' : 'chooseRouletteColor',
               color: fallbackColor,
             },
             this.rng,
@@ -193,7 +218,7 @@ export class HostCore {
       return;
     }
 
-    const turnPlayerId = this.gameState.players[this.gameState.turn]?.id;
+    const turnPlayerId = state.players[state.turn]?.id;
     if (!turnPlayerId) return;
 
     const player = this.players.find((p) => p.id === turnPlayerId);
@@ -201,20 +226,20 @@ export class HostCore {
       return;
     }
 
-    const graceStart = Math.max(player.disconnectedAt, this.gameState.lastActionAt);
+    const graceStart = Math.max(player.disconnectedAt, state.lastActionAt);
     if (now - graceStart < DISCONNECT_GRACE_MS) {
       return;
     }
 
     const combinedEvents: GameEvent[] = [];
 
-    if (this.gameState.pendingDraw?.playerId === player.id) {
-      const passRes = applyAction(this.gameState, player.id, { type: 'pass' }, this.rng, now);
+    if (state.pendingDraw?.playerId === player.id) {
+      const passRes = applyAction(state, player.id, { type: 'pass' }, this.rng, now);
       if (!passRes.ok) return;
       this.gameState = passRes.state;
       combinedEvents.push(...passRes.events);
     } else {
-      const drawRes = applyAction(this.gameState, player.id, { type: 'draw' }, this.rng, now);
+      const drawRes = applyAction(state, player.id, { type: 'draw' }, this.rng, now);
       if (!drawRes.ok) return;
       this.gameState = drawRes.state;
       combinedEvents.push(...drawRes.events);
@@ -262,6 +287,7 @@ export class HostCore {
       core.gameState.eliminated ??= [];
       core.gameState.pendingRoulette ??= null;
       core.gameState.pendingSwapColor ??= null;
+      core.gameState.pendingNineRace ??= null;
       core.gameState.rules = sanitizeRules(core.gameState.rules);
     }
     const restoredAt = core.now();

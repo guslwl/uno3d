@@ -5,6 +5,7 @@ import { describeRules } from '../game/gameRules';
 import { useGameStore } from '../state/store';
 import { getAvatarStyle } from './avatars';
 import { ColorPicker } from './ColorPicker';
+import { NineRace } from './NineRace';
 import { SwapPicker } from './SwapPicker';
 import { WinnerOverlay } from './WinnerOverlay';
 
@@ -104,6 +105,12 @@ export function GameHUD({ onOpenSettings }: GameHUDProps) {
           text: `${nameOf(ev.targetId)} HIT +${ev.count}!`,
           tone: 'warn',
         };
+      } else if (ev.type === 'ninePenalty') {
+        nextCallout = {
+          id: item.seq,
+          text: `${nameOf(ev.playerId)} clicked last (+${ev.count})`,
+          tone: 'warn',
+        };
       } else if (ev.type === 'stack') {
         nextCallout = { id: item.seq, text: `STACK +${ev.total}!`, tone: 'warn' };
       } else if (ev.type === 'swap') {
@@ -174,7 +181,7 @@ export function GameHUD({ onOpenSettings }: GameHUDProps) {
   const isMyTurn = view.phase === 'playing' && !amEliminated && view.turnPlayerId === myId;
   const turnPlayer = view.players.find((p) => p.id === view.turnPlayerId);
   const vulnerablePlayer =
-    !amEliminated && view.unoVulnerable && view.unoVulnerable !== myId
+    !amEliminated && !view.pendingNineRace && view.unoVulnerable && view.unoVulnerable !== myId
       ? view.players.find((p) => p.id === view.unoVulnerable && !p.eliminated)
       : null;
   const ruleChips = describeRules(view.rules).filter((label) => label !== 'Draw 1');
@@ -228,9 +235,11 @@ export function GameHUD({ onOpenSettings }: GameHUDProps) {
                 ? 'Game Over'
                 : amEliminated
                   ? 'Eliminated (Spectating)'
-                  : isMyTurn
-                    ? 'Your Turn!'
-                    : `${turnPlayer?.name ?? 'Player'}'s Turn`}
+                  : view.pendingNineRace
+                    ? '9 Rule'
+                    : isMyTurn
+                      ? 'Your Turn!'
+                      : `${turnPlayer?.name ?? 'Player'}'s Turn`}
             </span>
             {view.drawPenalty > 0 && !isMyTurn && (
               <span className="penalty-badge">+{view.drawPenalty} pending</span>
@@ -398,6 +407,9 @@ export function GameHUD({ onOpenSettings }: GameHUDProps) {
 
       <ColorPicker />
       <SwapPicker />
+      {view.pendingNineRace && !amEliminated && (
+        <NineRace key={view.pendingNineRace.id} race={view.pendingNineRace} playerId={myId} />
+      )}
       <WinnerOverlay />
     </div>
   );

@@ -51,6 +51,11 @@ export interface PendingRoulette {
   playedBy: string;
 }
 
+export interface PendingNineRace {
+  id: string;
+  remainingPlayerIds: string[];
+}
+
 export interface PlayerInfo {
   id: string;
   name: string;
@@ -72,6 +77,7 @@ export interface GameState {
   pendingDraw: { playerId: string; cardIds: string[] } | null;
   pendingRoulette: PendingRoulette | null;
   pendingSwapColor: { playerId: string } | null;
+  pendingNineRace: PendingNineRace | null;
   eliminated: string[];
   unoCalled: Record<string, boolean>;
   unoVulnerable: string | null;
@@ -92,7 +98,8 @@ export type Action =
   | { type: 'callUno' }
   | { type: 'catchUno'; targetId: string }
   | { type: 'chooseRouletteColor'; color: Color }
-  | { type: 'chooseSwapColor'; color: Color };
+  | { type: 'chooseSwapColor'; color: Color }
+  | { type: 'clickNine'; raceId: string };
 
 export type GameEvent =
   | { type: 'play'; playerId: string; card: Card; chosenColor?: Color }
@@ -109,6 +116,7 @@ export type GameEvent =
   | { type: 'rouletteStart'; playerId: string; by: string }
   | { type: 'rouletteResult'; playerId: string; color: Color; count: number }
   | { type: 'targetDraw'; playerId: string; targetId: string; count: number }
+  | { type: 'ninePenalty'; playerId: string; count: number }
   | { type: 'uno'; playerId: string }
   | { type: 'caught'; playerId: string; by: string }
   | { type: 'reshuffle' }
@@ -144,6 +152,7 @@ export interface PlayerView {
   pendingDrawCardIds: string[];
   pendingRoulette: PendingRoulette | null;
   pendingSwapColor: GameState['pendingSwapColor'];
+  pendingNineRace: PendingNineRace | null;
   unoVulnerable: string | null;
   winner: string | null;
 }
