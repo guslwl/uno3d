@@ -1,7 +1,8 @@
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { COLOR_META } from '../game/colors';
+import type { PlayerView } from '../game/types';
 import { useGameStore } from '../state/store';
 import { getTheme } from '../themes';
 import { Hand } from './Hand';
@@ -11,6 +12,7 @@ import { SeatCharacter } from './SeatCharacter';
 import { TableEffects } from './TableEffects';
 import { TurnIndicator } from './TurnIndicator';
 import { consumeCameraPunch, consumeCameraShake } from './cardOriginRegistry';
+import { getHandTransfers } from './handTransfers';
 
 function ResponsiveCamera() {
   const { camera, size } = useThree();
@@ -74,6 +76,21 @@ export function GameScene() {
 
   const [flipTrigger, setFlipTrigger] = useState(0);
   const lastFlipSeqRef = useRef(0);
+  const lastTransferEventRef = useRef(0);
+  const previousViewRef = useRef<PlayerView | null>(null);
+  const transfers = useMemo(
+    () => getHandTransfers(
+      previousViewRef.current,
+      view,
+      pendingEvents.filter(({ seq }) => seq > lastTransferEventRef.current)
+    ),
+    [view, pendingEvents]
+  );
+
+  useLayoutEffect(() => {
+    previousViewRef.current = view;
+    lastTransferEventRef.current = pendingEvents.at(-1)?.seq ?? 0;
+  }, [view, pendingEvents]);
 
   useEffect(() => {
     let flipped = false;
@@ -119,8 +136,8 @@ export function GameScene() {
         {screen === 'game' && view && (
           <>
             <Piles theme={theme} flipTrigger={flipTrigger} />
-            <Hand theme={theme} flipTrigger={flipTrigger} />
-            <Opponents theme={theme} flipTrigger={flipTrigger} />
+            <Hand view={view} theme={theme} flipTrigger={flipTrigger} transfer={transfers.get(view.me.id)} />
+            <Opponents view={view} theme={theme} flipTrigger={flipTrigger} transfers={transfers} />
             {me && (
               <SeatCharacter
                 characterId={me.characterId}

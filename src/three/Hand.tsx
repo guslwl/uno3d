@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { playHoverSfx } from '../audio/sfx';
 import { needsColorChoice } from '../game/deck';
 import { canPlayNow } from '../game/rules';
+import type { PlayerView } from '../game/types';
 import { useGameStore } from '../state/store';
 import type { Theme } from '../themes/types';
 import { Card3D } from './Card3D';
@@ -11,103 +12,48 @@ import {
   computeStaggerDelay,
 } from './animMath';
 import { recordCardOrigin } from './cardOriginRegistry';
+import { getCardTransfer, type HandTransfer } from './handTransfers';
 import {
   DRAW_PILE_FACE_DOWN_TRANSFORM,
   handLayout,
-  seatCardSpawn,
   sortHand,
-  type CardTransform,
 } from './layout';
 
 interface HandProps {
+  view: PlayerView;
   theme: Theme;
   flipTrigger?: number;
+  transfer?: HandTransfer;
 }
 
-interface SpawnMeta {
-  from: CardTransform;
-  delay: number;
-  arc: number;
-  duration: number;
-}
-
-export function Hand({ theme, flipTrigger = 0 }: HandProps) {
-  const view = useGameStore((s) => s.view);
-  const myId = useGameStore((s) => s.myId);
-  const pendingEvents = useGameStore((s) => s.pendingEvents);
+export function Hand({ view, theme, flipTrigger = 0, transfer }: HandProps) {
   const sendAction = useGameStore((s) => s.sendAction);
   const startPendingPlay = useGameStore((s) => s.startPendingPlay);
 
   const [hoveredId, setHoveredId] = useState<string | null>(null);
 
   const prevIdsRef = useRef<Set<string>>(new Set());
-  const lastSeenSeqRef = useRef(0);
-  const spawnInfoRef = useRef<Map<string, SpawnMeta>>(new Map());
+  const spawnInfoRef = useRef<Map<string, { delay: number; duration: number }>>(new Map());
 
-  const hand = useMemo(() => sortHand(view?.me.hand ?? []), [view?.me.hand]);
+  const hand = useMemo(() => sortHand(view.me.hand), [view.me.hand]);
   const currentIds = useMemo(() => new Set(hand.map((c) => c.id)), [hand]);
 
   useMemo(() => {
     const newlyAdded = hand.filter((c) => !prevIdsRef.current.has(c.id));
     if (newlyAdded.length === 0) return;
 
-    const total = view?.players.length ?? 2;
-    const myIdx = view ? view.players.findIndex((p) => p.id === myId) : -1;
-
-    let originFrom: CardTransform = DRAW_PILE_FACE_DOWN_TRANSFORM;
-    let arc = 0.82;
-    let duration = DRAW_FLIGHT_DURATION;
     const isDeal = prevIdsRef.current.size === 0;
-    let isTransfer = false;
-
-    if (view && myId && !isDeal) {
-      const recent = pendingEvents.filter((item) => item.seq > lastSeenSeqRef.current);
-      const swapEv = recent.find(
-        (item) =>
-          item.event.type === 'swap' &&
-          (item.event.playerId === myId || item.event.targetId === myId)
-      );
-      const rotateEv = recent.find((item) => item.event.type === 'rotate');
-
-      if (swapEv && swapEv.event.type === 'swap') {
-        const otherId =
-          swapEv.event.playerId === myId ? swapEv.event.targetId : swapEv.event.playerId;
-        const otherIdx = view.players.findIndex((p) => p.id === otherId);
-        const relIdx =
-          myIdx !== -1 && otherIdx !== -1 ? (otherIdx - myIdx + total) % total : 1;
-        originFrom = seatCardSpawn(relIdx, total);
-        arc = 0.85;
-        duration = 0.48;
-        isTransfer = true;
-      } else if (rotateEv && rotateEv.event.type === 'rotate') {
-        const sourceRelIdx = (-rotateEv.event.direction + total) % total;
-        originFrom = seatCardSpawn(sourceRelIdx, total);
-        arc = 0.85;
-        duration = 0.48;
-        isTransfer = true;
-      }
-    }
-
-    if (isDeal) {
-      duration = 0.48;
-    }
-
-    newlyAdded.forEach((c, idx) => {
-      if (!spawnInfoRef.current.has(c.id)) {
-        const delay = isDeal
-          ? computeStaggerDelay(idx, newlyAdded.length, 0.085, 0.65)
-          : isTransfer
-            ? computeStaggerDelay(idx, newlyAdded.length, 0.06, 0.4)
-            : computeAdaptiveDrawDelay(idx, newlyAdded.length);
-        spawnInfoRef.current.set(c.id, {
-          from: originFrom,
-          delay,
-          arc,
-          duration,
+    newlyAdded.forEach((card, index) => {
+      if (!spawnInfoRef.current.has(card.id)) {
+        spawnInfoRef.current.set(card.id, {
+          delay: isDeal
+            ? computeStaggerDelay(index, newlyAdded.length, 0.085, 0.65)
+            : computeAdaptiveDrawDelay(index, newlyAdded.length),
+          duration: isDeal ? 0.48 : DRAW_FLIGHT_DURATION,
         });
       }
     });
-  }, [hand, pendingEvents, view, myId]);
+  }, [hand]);
 
   useEffect(() => {
     prevIdsRef.current = currentIds;
@@ -116,11 +62,7 @@ export function Hand({ theme, flipTrigger = 0 }: HandProps) {
         spawnInfoRef.current.delete(key);
       }
     }
-    const latestSeq = pendingEvents[pendingEvents.length - 1]?.seq ?? 0;
-    if (latestSeq > lastSeenSeqRef.current) {
-      lastSeenSeqRef.current = latestSeq;
-    }
-  }, [currentIds, pendingEvents]);
+  }, [currentIds]);
 
   useEffect(() => {
     if (hoveredId !== null && !currentIds.has(hoveredId)) {
@@ -141,8 +83,7 @@ export function Hand({ theme, flipTrigger = 0 }: HandProps) {
     []
   );
 
-  if (!view || !myId) return null;
-
+  const myId = view.me.id;
   const mePlayer = view.players.find((p) => p.id === myId);
   if (mePlayer?.eliminated) return null;
 
@@ -240,10 +181,11 @@ export function Hand({ theme, flipTrigger = 0 }: HandProps) {
             key={card.id}
             card={card}
             target={target}
-            spawnFrom={spawnMeta?.from}
+            handTransfer={getCardTransfer(transfer, i, hand.length)}
+            spawnFrom={spawnMeta ? DRAW_PILE_FACE_DOWN_TRANSFORM : undefined}
             spawnDelay={spawnMeta?.delay}
             flightDuration={spawnMeta?.duration}
-            flightArc={spawnMeta?.arc}
+            flightArc={0.82}
             theme={theme}
             side={view.activeSide}
             deckId={view.rules.deckId}

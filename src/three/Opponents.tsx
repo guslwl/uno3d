@@ -1,10 +1,11 @@
 import { Html } from '@react-three/drei';
 import { useEffect, useMemo, useRef } from 'react';
-import { useGameStore } from '../state/store';
+import type { PlayerView } from '../game/types';
 import type { Theme } from '../themes/types';
 import { getAvatarStyle } from '../ui/avatars';
 import { Card3D } from './Card3D';
 import { SeatCharacter } from './SeatCharacter';
+import { getCardTransfer, type HandTransfer } from './handTransfers';
 import {
   DRAW_FLIGHT_DURATION,
   computeAdaptiveDrawDelay,
@@ -18,8 +19,10 @@ import {
 } from './layout';
 
 interface OpponentsProps {
+  view: PlayerView;
   theme: Theme;
   flipTrigger?: number;
+  transfers: ReadonlyMap<string, HandTransfer>;
 }
 
 interface OppSpawnMeta {
@@ -28,17 +31,13 @@ interface OppSpawnMeta {
   duration: number;
 }
 
-export function Opponents({ theme, flipTrigger = 0 }: OpponentsProps) {
-  const view = useGameStore((s) => s.view);
-  const myId = useGameStore((s) => s.myId);
-
+export function Opponents({ view, theme, flipTrigger = 0, transfers }: OpponentsProps) {
   const prevCountsRef = useRef<Map<string, number>>(new Map());
   const spawnMetaRef = useRef<Map<string, OppSpawnMeta>>(new Map());
 
-  const myIdx = view ? view.players.findIndex((p) => p.id === myId) : -1;
-  const total = view?.players.length ?? 0;
+  const myIdx = view.players.findIndex((p) => p.id === view.me.id);
+  const total = view.players.length;
   const ordered = useMemo(() => {
-    if (!view) return [];
     return myIdx === -1
       ? view.players
       : [...view.players.slice(myIdx), ...view.players.slice(0, myIdx)];
@@ -85,8 +84,6 @@ export function Opponents({ theme, flipTrigger = 0 }: OpponentsProps) {
     }
   }, [ordered]);
 
-  if (!view || !myId) return null;
-
   const mercyLimit = view.rules.mercyLimit;
 
   return (
@@ -100,6 +97,7 @@ export function Opponents({ theme, flipTrigger = 0 }: OpponentsProps) {
         const inMercyDanger =
           !player.eliminated && mercyLimit > 0 && player.cardCount >= mercyLimit - 5;
         const avatar = getAvatarStyle(player.name, player.id);
+        const transfer = transfers.get(player.id);
 
         return (
           <group key={player.id}>
@@ -112,6 +110,7 @@ export function Opponents({ theme, flipTrigger = 0 }: OpponentsProps) {
                     key={key}
                     card={null}
                     target={t}
+                    handTransfer={getCardTransfer(transfer, i, transforms.length)}
                     spawnFrom={meta?.from ?? DRAW_PILE_FACE_DOWN_TRANSFORM}
                     spawnDelay={meta?.delay ?? 0}
                     flightDuration={meta?.duration ?? DRAW_FLIGHT_DURATION}
