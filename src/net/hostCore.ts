@@ -2,7 +2,7 @@ import { PROTOCOL_VERSION } from '../config';
 import { getCharacter } from '../game/characters';
 import { DEFAULT_RULES, sanitizeRules, type GameRules } from '../game/gameRules';
 import { cryptoRng, type Rng } from '../game/rng';
-import { applyAction, createGame } from '../game/rules';
+import { applyAction, createGame, expireTurn } from '../game/rules';
 import type { GameEvent, GameState } from '../game/types';
 import { toPlayerView } from '../game/view';
 import type { ClientMsg, HostMsg, LobbyPlayer } from './protocol';
@@ -170,6 +170,7 @@ export class HostCore {
     if (this.phase !== 'game' || !state || state.phase !== 'playing') {
       return;
     }
+    if (this.expireTurnIfNeeded(now)) return;
 
     const race = state.pendingNineRace;
     if (race) {
@@ -194,6 +195,9 @@ export class HostCore {
       }
       return;
     }
+
+    // In timed games, the turn deadline also covers disconnected players.
+    if (state.rules.turnSeconds > 0) return;
 
     const colorChooserId =
       state.pendingSwapColor?.playerId ?? state.pendingRoulette?.targetPlayerId;
@@ -295,6 +299,13 @@ export class HostCore {
       core.gameState.pendingSwapColor ??= null;
       core.gameState.pendingNineRace ??= null;
       core.gameState.rules = sanitizeRules(core.gameState.rules);
+      if (core.gameState.turnDeadlineAt === undefined) {
+        const seconds = core.gameState.rules.turnSeconds;
+        core.gameState.turnDeadlineAt =
+          core.gameState.phase === 'playing' && !core.gameState.pendingNineRace && seconds > 0
+            ? core.now() + seconds * 1000
+            : null;
+      }
     }
     const restoredAt = core.now();
     core.players = snapshot.players.map((p) => ({
@@ -421,7 +432,9 @@ export class HostCore {
       return;
     }
 
-    const res = applyAction(this.gameState, playerId, action, this.rng, this.now());
+    const now = this.now();
+    if (this.expireTurnIfNeeded(now)) return;
+    const res = applyAction(this.gameState, playerId, action, this.rng, now);
     if (!res.ok) {
       this.send(connId, { type: 'error', message: res.error });
       return;
@@ -430,6 +443,16 @@ export class HostCore {
     this.gameState = res.state;
     this.broadcastState(res.events);
     this.save();
+  }
+
+  private expireTurnIfNeeded(now: number): boolean {
+    if (!this.gameState) return false;
+    const result = expireTurn(this.gameState, this.rng, now);
+    if (!result) return false;
+    this.gameState = result.state;
+    this.broadcastState(result.events);
+    this.save();
+    return true;
   }
 
   private handleRematch(connId: string, playerId: string): void {
@@ -534,11 +557,12 @@ export class HostCore {
   private broadcastState(events: GameEvent[]): void {
     if (!this.gameState) return;
     const connected = this.connectedMap();
+    const now = this.now();
     for (const p of this.players) {
       if (p.connected && p.connId) {
         this.send(p.connId, {
           type: 'state',
-          view: toPlayerView(this.gameState, p.id, connected),
+          view: toPlayerView(this.gameState, p.id, connected, now),
           events,
         });
       }

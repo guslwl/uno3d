@@ -8,6 +8,7 @@ import { getAvatarStyle } from './avatars';
 import { ColorPicker } from './ColorPicker';
 import { NineRace } from './NineRace';
 import { SwapPicker } from './SwapPicker';
+import { TurnTimer } from './TurnTimer';
 import { WinnerOverlay } from './WinnerOverlay';
 
 interface GameHUDProps {
@@ -110,6 +111,12 @@ export function GameHUD({ onOpenSettings }: GameHUDProps) {
         nextCallout = {
           id: item.seq,
           text: `${nameOf(ev.playerId)} clicked last (+${ev.count})`,
+          tone: 'warn',
+        };
+      } else if (ev.type === 'turnTimeout') {
+        nextCallout = {
+          id: item.seq,
+          text: `${nameOf(ev.playerId)} ran out of time (+2)`,
           tone: 'warn',
         };
       } else if (ev.type === 'stack') {
@@ -244,6 +251,13 @@ export function GameHUD({ onOpenSettings }: GameHUDProps) {
             </span>
             {view.drawPenalty > 0 && !isMyTurn && (
               <span className="penalty-badge">+{view.drawPenalty} pending</span>
+            )}
+            {view.turnDeadlineAt !== null && view.turnRemainingMs !== null && (
+              <TurnTimer
+                key={`${view.turnPlayerId}:${view.turnDeadlineAt}`}
+                remainingMs={view.turnRemainingMs}
+                isMyTurn={isMyTurn}
+              />
             )}
             <span
               className="direction-badge"

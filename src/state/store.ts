@@ -163,6 +163,8 @@ function formatEventText(ev: GameEvent, players: { id: string; name: string }[])
       return `${nameOf(ev.playerId)} drew ${ev.count} card${ev.count > 1 ? 's' : ''}`;
     case 'ninePenalty':
       return `${nameOf(ev.playerId)} clicked last (+${ev.count})`;
+    case 'turnTimeout':
+      return `${nameOf(ev.playerId)} ran out of time (+2)`;
     case 'skip':
       return `${nameOf(ev.playerId)} was skipped`;
     case 'skipAll':
@@ -192,7 +194,7 @@ function formatEventText(ev: GameEvent, players: { id: string; name: string }[])
     case 'caught':
       return `${nameOf(ev.by)} caught ${nameOf(ev.playerId)}! (+2)`;
     case 'reshuffle':
-      return 'Discard pile reshuffled into deck';
+      return 'Draw pile refilled';
     case 'turn':
       return `${nameOf(ev.playerId)}'s turn`;
     case 'win':
@@ -299,6 +301,9 @@ export const useGameStore = create<GameStore>((set, get) => {
         set((s) => ({
           screen: 'game',
           view: msg.view,
+          pendingPlay: msg.events.some(
+            (event) => event.type === 'turnTimeout' && event.playerId === msg.view.me.id
+          ) ? null : s.pendingPlay,
           pendingEvents: [...s.pendingEvents, ...incoming].slice(-40),
           eventLog: [...s.eventLog, ...logAdds].slice(-5),
         }));

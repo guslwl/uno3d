@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { getCharacter } from '../game/characters';
 import { DECK_LIST, getDeckDefinition } from '../game/deck';
-import { describeRules } from '../game/gameRules';
+import { DEFAULT_TURN_SECONDS, MAX_TURN_SECONDS, describeRules } from '../game/gameRules';
 import { joinLink } from '../net/codes';
 import { useGameStore } from '../state/store';
 import { getAvatarStyle } from './avatars';
@@ -326,6 +326,48 @@ export function Lobby({ onOpenSettings }: LobbyProps) {
                       </button>
                     </div>
                   )}
+
+                  <div className="rule-toggle-row">
+                    <label className="mercy-toggle-label">
+                      <div>
+                        <div className="rule-title">Turn Timer</div>
+                        <div className="rule-desc">Draw 2 if time runs out</div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={rules.turnSeconds > 0}
+                        onChange={(e) =>
+                          updateRules({ turnSeconds: e.target.checked ? DEFAULT_TURN_SECONDS : 0 })
+                        }
+                      />
+                    </label>
+                    {rules.turnSeconds > 0 && (
+                      <label className="turn-seconds-field">
+                        <input
+                          key={rules.turnSeconds}
+                          className="text-input"
+                          type="number"
+                          min={1}
+                          max={MAX_TURN_SECONDS}
+                          step={1}
+                          defaultValue={rules.turnSeconds}
+                          aria-label="Seconds per turn"
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') e.currentTarget.blur();
+                          }}
+                          onBlur={(e) => {
+                            const value = e.currentTarget.valueAsNumber;
+                            const seconds = Number.isFinite(value)
+                              ? Math.min(MAX_TURN_SECONDS, Math.max(1, Math.round(value)))
+                              : rules.turnSeconds;
+                            e.currentTarget.value = String(seconds);
+                            if (seconds !== rules.turnSeconds) updateRules({ turnSeconds: seconds });
+                          }}
+                        />
+                        <span aria-hidden="true">s</span>
+                      </label>
+                    )}
+                  </div>
 
                   <div className="rule-toggle-row">
                     <label className="mercy-toggle-label">

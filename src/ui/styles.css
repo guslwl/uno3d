@@ -904,6 +904,37 @@ html[data-theme='dark'] #root {
   cursor: pointer;
 }
 
+.turn-seconds-field {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 4px;
+}
+
+.turn-seconds-field .text-input {
+  width: 4rem;
+  padding: 5px;
+  text-align: center;
+}
+
+.turn-timer {
+  position: relative;
+  z-index: 41;
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  min-width: 3.3em;
+  text-align: center;
+}
+
+.turn-timer-urgent {
+  background: #9f1239;
+  color: #fff;
+}
+
 /* Game HUD overlay */
 .hud-root {
   position: fixed;

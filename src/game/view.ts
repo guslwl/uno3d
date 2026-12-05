@@ -14,7 +14,8 @@ function cloneCard(c: Card): Card {
 export function toPlayerView(
   state: GameState,
   viewerId: string,
-  connectedMap?: Record<string, boolean>
+  connectedMap?: Record<string, boolean>,
+  now = Date.now()
 ): PlayerView {
   const hand = state.hands[viewerId] ?? [];
   const topCard = state.discardPile[state.discardPile.length - 1]!;
@@ -41,6 +42,8 @@ export function toPlayerView(
     currentColor: state.currentColor,
     activeSide: state.activeSide ?? 'light',
     turnPlayerId: state.players[state.turn]!.id,
+    turnDeadlineAt: state.turnDeadlineAt ?? null,
+    turnRemainingMs: state.turnDeadlineAt == null ? null : Math.max(0, state.turnDeadlineAt - now),
     direction: state.direction,
     phase: state.phase,
     rules: { ...state.rules },

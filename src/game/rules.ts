@@ -91,6 +91,7 @@ export function createGame(
     unoVulnerable: null,
     winner: null,
     lastActionAt: now,
+    turnDeadlineAt: cleanRules.turnSeconds > 0 ? now + cleanRules.turnSeconds * 1000 : null,
   };
 }
 
@@ -271,6 +272,65 @@ function checkMercyElimination(
 }
 
 export function applyAction(
+  state: GameState,
+  playerId: string,
+  action: Action,
+  rng: Rng,
+  now = Date.now()
+): ActionResult {
+  const result = resolveAction(state, playerId, action, rng, now);
+  if (!result.ok) return result;
+
+  const next = result.state;
+  if (next.phase === 'finished' || next.pendingNineRace) {
+    next.turnDeadlineAt = null;
+  } else if (next.rules.turnSeconds > 0 && (
+    result.events.some((event) => event.type === 'turn') ||
+    (!state.pendingSwapColor && next.pendingSwapColor)
+  )) {
+    next.turnDeadlineAt = now + next.rules.turnSeconds * 1000;
+  }
+  return result;
+}
+
+export function expireTurn(
+  state: GameState,
+  rng: Rng,
+  now = Date.now()
+): Extract<ActionResult, { ok: true }> | null {
+  if (
+    state.phase !== 'playing' || state.pendingNineRace ||
+    state.turnDeadlineAt == null || now < state.turnDeadlineAt
+  ) return null;
+
+  const next = structuredClone(state);
+  const playerId = next.players[next.turn]!.id;
+  const events: GameEvent[] = [{ type: 'turnTimeout', playerId }];
+  if (next.pendingRoulette) {
+    const drawn = drawUntilColor(next, playerId, next.currentColor, rng, events);
+    events.push({ type: 'rouletteResult', playerId, color: next.currentColor, count: drawn.length });
+  }
+  drawForPlayer(next, playerId, 2 + next.drawPenalty, rng, events);
+  next.drawPenalty = 0;
+  next.drawPenaltyMin = 0;
+  next.pendingDraw = null;
+  next.pendingRoulette = null;
+  next.pendingSwapColor = null;
+  next.unoVulnerable = null;
+  next.lastActionAt = now;
+
+  const mercy = checkMercyElimination(next, playerId, rng, events);
+  if (mercy.gameEnded) {
+    next.turnDeadlineAt = null;
+  } else {
+    next.turn = nextActiveSeat(next, next.turn);
+    next.turnDeadlineAt = now + next.rules.turnSeconds * 1000;
+    events.push({ type: 'turn', playerId: next.players[next.turn]!.id });
+  }
+  return { ok: true, state: next, events };
+}
+
+function resolveAction(
   state: GameState,
   playerId: string,
   action: Action,

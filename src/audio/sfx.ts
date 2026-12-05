@@ -100,6 +100,10 @@ export function playYourTurnSfx(): void {
   playTone(659.25, 0.09, 0.22, 'triangle', 0.2);
 }
 
+export function playTurnTimerSfx(): void {
+  playTone(880, 0, 0.12, 'triangle', 0.22);
+}
+
 export function playUnoSfx(): void {
   const notes = [523.25, 659.25, 783.99, 1046.5];
   notes.forEach((n, i) => playTone(n, i * 0.065, 0.2, 'triangle', 0.22));

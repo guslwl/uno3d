@@ -133,6 +133,7 @@ describe('HostCore', () => {
         stacking: true,
         strictStacking: false,
         mercyLimit: 0,
+        turnSeconds: 999,
       },
     });
     const expectedRules = {
@@ -145,6 +146,7 @@ describe('HostCore', () => {
       stacking: true,
       strictStacking: false,
       mercyLimit: 0,
+      turnSeconds: 300,
     };
     expect(h.lastLobbyFor(LOCAL_CONN_ID)?.rules).toEqual(expectedRules);
     expect(h.lastLobbyFor('c1')?.rules).toEqual(expectedRules);
@@ -211,6 +213,38 @@ describe('HostCore', () => {
     expect(reconnectedState.view.me.hand.map((c) => c.id)).toEqual(originalHand);
     expect(reconnectedState.view.players.find((p) => p.name === 'Bob')?.connected).toBe(true);
     expect(reconnectedState.view.players.find((p) => p.name === 'Bob')?.characterId).toBe('hana');
+  });
+
+  it('applies the turn timeout exactly once, even when a late action beats the next tick', () => {
+    const h = makeHarness();
+    h.core.localHostJoin('tok-host', 'Host');
+    h.core.onMessage('c1', {
+      type: 'hello',
+      version: PROTOCOL_VERSION,
+      token: 'tok-p2',
+      name: 'Bob',
+    });
+    h.core.onMessage(LOCAL_CONN_ID, {
+      type: 'setRules',
+      rules: { ...DEFAULT_RULES, turnSeconds: 30 },
+    });
+    h.core.onMessage(LOCAL_CONN_ID, { type: 'startGame' });
+    expect(h.lastStateFor('c1')?.view.turnRemainingMs).toBe(30_000);
+
+    h.advanceTime(29_999);
+    h.core.tick();
+    expect(h.lastStateFor('c1')?.view.turnPlayerId).toBe('p1');
+
+    h.advanceTime(1);
+    h.core.onMessage(LOCAL_CONN_ID, { type: 'action', action: { type: 'draw' } });
+    const timeout = h.lastStateFor('c1')!;
+    expect(timeout.view.turnPlayerId).toBe('p2');
+    expect(timeout.view.players[0]?.cardCount).toBe(9);
+    expect(timeout.view.turnRemainingMs).toBe(30_000);
+    expect(timeout.events).toContainEqual({ type: 'turnTimeout', playerId: 'p1' });
+
+    h.core.tick();
+    expect(h.lastStateFor('c1')).toBe(timeout);
   });
 
   it('auto-draws and passes for disconnected player after 15s grace period', () => {

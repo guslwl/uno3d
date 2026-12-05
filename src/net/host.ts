@@ -131,7 +131,7 @@ export async function startHosting(opts: StartHostingOptions): Promise<HostHandl
       if (!destroyed) {
         core.tick(Date.now());
       }
-    }, 1000);
+    }, 250);
   } catch (err) {
     if (!destroyed) {
       opts.onStatus('lost');
