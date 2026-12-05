@@ -120,7 +120,13 @@ function Hair({ character, shade, highlight }: { character: Character; shade: st
   );
 }
 
-export function CharacterModel({ character, preview = false }: { character: Character; preview?: boolean }) {
+interface CharacterModelProps {
+  character: Character;
+  preview?: boolean;
+  headTilt?: number;
+}
+
+export function CharacterModel({ character, preview = false, headTilt = 0 }: CharacterModelProps) {
   const pose = useRef<Group>(null);
   const faceMaterial = useRef<MeshStandardMaterial>(null);
   const { skin, hair, outfit, accent, outfitCut } = character;
@@ -182,7 +188,7 @@ export function CharacterModel({ character, preview = false }: { character: Char
       </group>
       <Part geometry={shoe} position={[0, 0.551, 0.127]} scale={[0.28, 0.031, 0.03]} color={clothShadow} />
 
-      <group position={[0, 0.9, 0]} rotation-x={preview ? 0 : -0.19}>
+      <group position={[0, 0.9, 0]} rotation-x={headTilt}>
         <group position={[0, -1.013, 0]} scale={[1.055, 1.015, 1]}>
           <mesh geometry={faceGeometry}>
             <meshStandardMaterial ref={faceMaterial} map={face} roughness={0.95} />

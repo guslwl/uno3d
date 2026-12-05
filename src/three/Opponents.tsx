@@ -13,6 +13,7 @@ import {
 } from './animMath';
 import {
   DRAW_PILE_FACE_DOWN_TRANSFORM,
+  opponentHandCenter,
   opponentHandLayout,
   seatPosition,
   type CardTransform,
@@ -91,7 +92,7 @@ export function Opponents({ view, theme, flipTrigger = 0, transfers }: Opponents
       {ordered.slice(1).map((player, offset) => {
         const relIndex = offset + 1;
         const transforms = opponentHandLayout(relIndex, total, player.cardCount);
-        const [lx, , lz] = seatPosition(relIndex, total, 2.75, 2.35);
+        const [lx, , lz] = seatPosition(relIndex, total, 2.94, 2.55);
         const isTurn =
           view.phase === 'playing' && view.turnPlayerId === player.id && !player.eliminated;
         const inMercyDanger =
@@ -132,6 +133,7 @@ export function Opponents({ view, theme, flipTrigger = 0, transfers }: Opponents
             <SeatCharacter
               characterId={player.characterId}
               position={[lx, 0.08, lz]}
+              handCenter={opponentHandCenter(relIndex, total)}
               scale={total > 5 ? 0.78 : 0.91}
               highlighted={isTurn}
             />
